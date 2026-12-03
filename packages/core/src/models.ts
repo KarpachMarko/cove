@@ -51,6 +51,20 @@ export type ProviderTrack = {
   album: string;
   duration: number;
   artwork?: string;
+  readable?: boolean;
+};
+export type ProviderAlbum = {
+  target: string;
+  provider: ProviderName;
+  title: string;
+  artist: string;
+  artwork?: string;
+  releaseDate?: string;
+};
+export type ProviderArtist = {
+  target: string;
+  name: string;
+  artwork?: string;
 };
 export const sessionSchema = z.object({
   navidrome: z.object({

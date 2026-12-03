@@ -1,6 +1,6 @@
 # Cove
 
-A React Native music client for iPhone and Android: browse and stream your **Navidrome** collection, manage a listening queue, reorder playlists, and search **ZenSync** providers. The starting UI follows the Familiar design with Cove's pink palette.
+A React Native music client for iPhone and Android 12 or later: browse and stream your **Navidrome** collection, manage a listening queue, reorder playlists, and search **ZenSync** providers. The starting UI follows the Familiar design with Cove's pink palette.
 
 ## Development
 
@@ -17,7 +17,7 @@ The first two commands generate the native project locally. Run on a connected d
 
 For the installed Linux toolchain, USB pairing, and physical-device commands, see [Android device development](docs/android-development.md).
 
-In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` and `requests:create` scopes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, and `requests:create` for library requests. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
 
 ## Structure
 

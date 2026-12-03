@@ -16,7 +16,7 @@ export function PageHeading({
   action?: React.ReactNode;
 }) {
   return (
-    <View className="gap-2 px-5 pb-5 pt-4">
+    <View className="gap-1 px-5 pb-3 pt-1">
       <View className="flex-row items-center justify-between gap-3">
         <Text accessibilityRole="header" variant="title" className="flex-1">
           {title}

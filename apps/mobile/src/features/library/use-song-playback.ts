@@ -1,34 +1,107 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { PAGE_SIZE, shuffled } from '@cove/core';
+import type { Song } from '@cove/core';
 import { useServices } from '../../app/session';
-import { usePlayback } from '../playback/playback-provider';
-export function useSongPlayback() {
+import {
+  usePlaybackActions,
+  usePlaybackBusy,
+} from '../playback/playback-provider';
+
+const SNAPSHOT = ['library', 'playable-songs'] as const;
+const FRESH_FOR = 60_000;
+
+export function useSongPlayback(pages: readonly Song[][]) {
   const { library } = useServices();
-  const playback = usePlayback();
+  const { play } = usePlaybackActions();
+  const busy = usePlaybackBusy();
   const cache = useQueryClient();
-  // Browsing stays paginated, but a library listening session includes every song,
-  // rather than silently stopping at the last visible page.
-  const prepare = useMutation({
-    mutationFn: async ({
-      startId,
-      shuffle,
-    }: {
-      startId?: string;
-      shuffle?: boolean;
-    }) => {
-      const songs = await cache.fetchQuery({
-        queryKey: ['library', 'playable-songs'],
-        staleTime: 0,
-        queryFn: ({ signal }) => library.allSongs(signal),
+  return {
+    isPending: busy,
+    invalidate() {
+      void cache.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          queryKey[0] === 'library' &&
+          (queryKey[1] === 'playable-songs' || queryKey[1] === 'playable-page'),
+        refetchType: 'none',
       });
-      playback.play(
-        songs,
-        Math.max(
-          0,
-          songs.findIndex((song) => song.id === startId),
-        ),
-        shuffle,
+    },
+    play(selected?: Song) {
+      const firstPages = pages.flat();
+      const snapshot = cache.getQueryState<Song[]>(SNAPSHOT);
+      const full =
+        snapshot?.data &&
+        !snapshot.isInvalidated &&
+        Date.now() - snapshot.dataUpdatedAt < FRESH_FOR
+          ? snapshot.data
+          : undefined;
+      if (full?.length) {
+        const index = full.findIndex((song) => song.id === selected?.id);
+        if (!selected || index >= 0) {
+          play(full, index, !selected);
+          return;
+        }
+      }
+
+      let seed: readonly Song[] = firstPages;
+      play(
+        selected
+          ? firstPages
+          : async (signal) => {
+              try {
+                seed = await library.randomSongs(20, signal);
+              } catch (issue) {
+                if (signal.aborted || !firstPages.length) throw issue;
+                seed = [];
+              }
+              if (!seed.length) seed = shuffled(firstPages).slice(0, 20);
+              return seed;
+            },
+        selected ? firstPages.findIndex((song) => song.id === selected.id) : 0,
+        false,
+        async (signal, append) => {
+          const seen = new Set(seed.map((song) => song.id));
+          const all = [...firstPages];
+          const shuffledRemainder: Song[] = [];
+          function take(page: readonly Song[]) {
+            const added = page.filter(({ id }) => {
+              if (seen.has(id)) return false;
+              seen.add(id);
+              return true;
+            });
+            if (selected) append(added);
+            else shuffledRemainder.push(...added);
+          }
+          if (!selected) take(firstPages);
+
+          if (pages.at(-1)?.length === PAGE_SIZE) {
+            for (let offset = firstPages.length; !signal.aborted;) {
+              const queryKey = ['library', 'playable-page', offset];
+              const cancelPage = () => {
+                void cache.cancelQueries({ queryKey, exact: true });
+              };
+              signal.addEventListener('abort', cancelPage, { once: true });
+              const page = await cache
+                .fetchQuery({
+                  queryKey,
+                  staleTime: FRESH_FOR,
+                  queryFn: ({ signal }) =>
+                    library.playbackSongs(offset, signal),
+                })
+                .finally(() => signal.removeEventListener('abort', cancelPage));
+              if (signal.aborted) return;
+              if (!page.length) break;
+              all.push(...page);
+              take(page);
+              offset += page.length;
+            }
+          }
+          if (signal.aborted) return;
+          cache.setQueryData(SNAPSHOT, [
+            ...new Map(all.map((song) => [song.id, song])).values(),
+          ]);
+          if (!selected) append(shuffled(shuffledRemainder));
+        },
       );
     },
-  });
-  return prepare;
+  };
 }

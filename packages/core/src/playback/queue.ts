@@ -1,6 +1,9 @@
-import type { Song } from '../models';
+import type { ProviderTrack, Song } from '../models';
 
-export type QueueEntry = { key: string; song: Song };
+export type QueueSong = Song & {
+  providerPlayback?: { track: ProviderTrack; sessionId: string };
+};
+export type QueueEntry = { key: string; song: QueueSong };
 export type QueueState = {
   entries: readonly QueueEntry[];
   currentIndex: number;

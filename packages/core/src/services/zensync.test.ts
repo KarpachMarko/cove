@@ -99,3 +99,59 @@ describe('ZenSync source contract', () => {
     });
   });
 });
+
+describe('ZenSync discovery and playback', () => {
+  it('decodes Deezer artists and releases and opts in to artist search', async () => {
+    const { api, fetcher } = client({
+      tracks: [],
+      artists: [
+        {
+          id: 17,
+          name: 'Cove',
+          picture_big: 'https://art.example.com/cove.jpg',
+        },
+      ],
+      albums: [{ id: 42, title: 'Blue', artist: { name: 'Cove' } }],
+    });
+    const result = await api.search('Cove', 'deezer');
+    expect(result.artists).toEqual([
+      {
+        target: 'deezer:artist:17',
+        name: 'Cove',
+        artwork: 'https://art.example.com/cove.jpg',
+      },
+    ]);
+    expect(result.albums[0]?.target).toBe('deezer:album:42');
+    expect(
+      new URL(String(fetcher.mock.calls[0]?.[0])).searchParams.get('artists'),
+    ).toBe('1');
+  });
+
+  it('keeps opaque album identities and sends stream credentials only in the header', async () => {
+    const { api } = client({
+      tracks: [
+        { ...track, provider: 'lossless', source: 'qobuz', readable: false },
+      ],
+      albums: [
+        {
+          id: 0,
+          source: 'qobuz',
+          sourceId: 'opaque-id',
+          title: 'Blue',
+          artist: { name: 'Cove' },
+        },
+      ],
+    });
+    const result = await api.search('Cove', 'lossless');
+    expect(result.albums[0]?.target).toBe('lossless:album:qobuz:opaque-id');
+    const recording = result.tracks[0]!;
+    expect(recording.readable).toBe(false);
+    const stream = api.stream(recording, 'test-session');
+    const url = new URL(stream.uri);
+    expect(url.pathname).toBe('/base/api/v2/providers/lossless/stream');
+    expect(url.searchParams.get('target')).toBe('lossless:track:qobuz:12');
+    expect(url.searchParams.get('sid')).toBe('test-session');
+    expect(stream.uri).not.toContain('test-key');
+    expect(stream.headers.Authorization).toBe('Bearer test-key');
+  });
+});

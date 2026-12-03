@@ -1,3 +1,5 @@
+import type { ProviderAlbum, ProviderArtist } from '@cove/core';
+
 export type RootStackParams = {
   Home: undefined;
   Collection: {
@@ -6,9 +8,9 @@ export type RootStackParams = {
   };
   Album: { id: string; title: string };
   Artist: { id: string; title: string };
+  ProviderAlbum: { album: ProviderAlbum };
+  ProviderArtist: { artist: ProviderArtist };
   Playlist: { id: string; title: string };
-  Player: undefined;
-  Queue: undefined;
   Connections: undefined;
 };
 export type TabParams = {

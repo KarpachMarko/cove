@@ -86,13 +86,20 @@ export function useSession() {
 }
 export function useServices() {
   const { session } = useSession();
-  return useMemo(() => {
-    if (!session) throw new Error('A connected session is required.');
-    return {
-      providerKey:
-        session.zensync?.id ?? session.zensync?.url ?? 'disconnected',
-      library: new NavidromeClient(session.navidrome),
-      providers: session.zensync ? new ZenSyncClient(session.zensync) : null,
-    };
-  }, [session]);
+  const navidrome = session?.navidrome;
+  const zensync = session?.zensync;
+  const library = useMemo(
+    () => (navidrome ? new NavidromeClient(navidrome) : null),
+    [navidrome],
+  );
+  const providers = useMemo(
+    () => (zensync ? new ZenSyncClient(zensync) : null),
+    [zensync],
+  );
+  if (!library) throw new Error('A connected session is required.');
+  return {
+    library,
+    providers,
+    providerKey: zensync?.id ?? zensync?.url ?? 'disconnected',
+  };
 }

@@ -32,6 +32,22 @@ const envelopeSchema = z.object({
     .passthrough(),
 });
 export const PAGE_SIZE = 60;
+export const streamQualitySchema = z.enum([
+  'server',
+  'original',
+  'high',
+  'data-saver',
+]);
+export type StreamQuality = z.infer<typeof streamQualitySchema>;
+const streamOptions: Record<StreamQuality, Record<string, string>> = {
+  server: {},
+  original: { format: 'raw' },
+  high: { format: 'mp3', maxBitRate: '320' },
+  'data-saver': { format: 'mp3', maxBitRate: '128' },
+};
+const PLAYBACK_PAGE_SIZE = 500;
+export type PlaybackState = 'starting' | 'playing' | 'paused' | 'stopped';
+const ok = z.object({ status: z.literal('ok') });
 
 export function createNavidromeAuth(
   url: string,
@@ -113,13 +129,13 @@ export class NavidromeClient {
       signal,
     );
   }
-  async songs(offset = 0, signal?: AbortSignal) {
+  private async songPage(offset: number, count: number, signal?: AbortSignal) {
     const result = await this.request(
       'search3',
       z.object({ searchResult3: searchSchema }),
       new URLSearchParams({
         query: '',
-        songCount: String(PAGE_SIZE),
+        songCount: String(count),
         songOffset: String(offset),
         albumCount: '0',
         artistCount: '0',
@@ -128,12 +144,27 @@ export class NavidromeClient {
     );
     return result.searchResult3.song;
   }
+  async randomSongs(size: number, signal?: AbortSignal): Promise<Song[]> {
+    const result = await this.request(
+      'getRandomSongs',
+      z.object({ randomSongs: z.object({ song: songs }) }),
+      new URLSearchParams({ size: String(size) }),
+      signal,
+    );
+    return result.randomSongs.song;
+  }
+  songs(offset = 0, signal?: AbortSignal) {
+    return this.songPage(offset, PAGE_SIZE, signal);
+  }
+  playbackSongs(offset: number, signal?: AbortSignal) {
+    return this.songPage(offset, PLAYBACK_PAGE_SIZE, signal);
+  }
   async allSongs(signal?: AbortSignal): Promise<Song[]> {
     const all: Song[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      const page = await this.songs(offset, signal);
+    for (;;) {
+      const page = await this.playbackSongs(all.length, signal);
+      if (!page.length) return all;
       all.push(...page);
-      if (page.length < PAGE_SIZE) return all;
     }
   }
   async albums(offset = 0, signal?: AbortSignal) {
@@ -231,12 +262,46 @@ export class NavidromeClient {
       )
     ).searchResult3;
   }
+  async supportsPlaybackReport(): Promise<boolean> {
+    const result = await this.request(
+      'getOpenSubsonicExtensions',
+      z.object({
+        openSubsonicExtensions: z.array(
+          z.object({ name: z.string(), versions: z.array(z.number()) }),
+        ),
+      }),
+    );
+    return result.openSubsonicExtensions.some(
+      (extension) =>
+        extension.name === 'playbackReport' && extension.versions.includes(1),
+    );
+  }
+  async reportPlayback(id: string, state: PlaybackState, seconds: number) {
+    await this.request(
+      'reportPlayback',
+      ok,
+      new URLSearchParams({
+        mediaId: id,
+        mediaType: 'song',
+        state,
+        positionMs: String(Math.round(Math.max(0, seconds) * 1000)),
+        ignoreScrobble: 'true',
+      }),
+    );
+  }
+  async reportNowPlaying(id: string) {
+    await this.request(
+      'scrobble',
+      ok,
+      new URLSearchParams({ id, submission: 'false' }),
+    );
+  }
   artwork(id?: string, size = 500) {
     return id
       ? `${this.connection.url}/rest/getCoverArt.view?${this.params({ id, size: String(size) })}`
       : undefined;
   }
-  stream(id: string) {
-    return `${this.connection.url}/rest/stream.view?${this.params({ id })}`;
+  stream(id: string, quality: StreamQuality = 'server') {
+    return `${this.connection.url}/rest/stream.view?${this.params({ id, ...streamOptions[quality] })}`;
   }
 }

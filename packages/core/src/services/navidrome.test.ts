@@ -47,7 +47,7 @@ describe('Navidrome OpenSubsonic client', () => {
     );
     expect(calledUrl(fetcher).searchParams.get('query')).toBe('');
   });
-  it('prepares the full library across page boundaries before playback', async () => {
+  it('fetches complete song listings across multiple pages', async () => {
     const first = Array.from({ length: PAGE_SIZE }, (_, index) => ({
       id: `song-${index}`,
       title: `Song ${index}`,
@@ -59,9 +59,14 @@ describe('Navidrome OpenSubsonic client', () => {
         response({
           searchResult3: { song: [{ id: 'last', title: 'Last song' }] },
         }),
-      );
+      )
+      .mockResolvedValueOnce(response({ searchResult3: {} }));
     const api = new NavidromeClient(connection, fetcher);
     const songs = await api.allSongs();
+    expect(
+      Number(calledUrl(fetcher).searchParams.get('songCount')),
+    ).toBeGreaterThan(PAGE_SIZE);
+    expect(fetcher).toHaveBeenCalledTimes(3);
     expect(songs).toHaveLength(PAGE_SIZE + 1);
     expect(songs.at(-1)?.id).toBe('last');
     expect(
@@ -69,6 +74,30 @@ describe('Navidrome OpenSubsonic client', () => {
         'songOffset',
       ),
     ).toBe(String(PAGE_SIZE));
+  });
+  it('loads a bounded random batch for cold shuffle', async () => {
+    const { api, fetcher } = client({
+      randomSongs: { song: [{ id: 'random-1', title: 'Tides' }] },
+    });
+    expect((await api.randomSongs(20)).map((song) => song.id)).toEqual([
+      'random-1',
+    ]);
+    expect(calledUrl(fetcher).pathname).toBe(
+      '/subpath/rest/getRandomSongs.view',
+    );
+    expect(calledUrl(fetcher).searchParams.get('size')).toBe('20');
+  });
+  it('keeps the default stream URL and requests the selected format or cap', () => {
+    const api = new NavidromeClient(connection);
+    const defaults = new URL(api.stream('id')).searchParams;
+    expect(defaults.has('format')).toBe(false);
+    expect(defaults.has('maxBitRate')).toBe(false);
+    expect(
+      new URL(api.stream('id', 'original')).searchParams.get('format'),
+    ).toBe('raw');
+    const capped = new URL(api.stream('id', 'data-saver')).searchParams;
+    expect(capped.get('format')).toBe('mp3');
+    expect(capped.get('maxBitRate')).toBe('128');
   });
   it('handles empty albums and playlists represented by omitted lists', async () => {
     expect(await client({ albumList2: {} }).api.albums()).toEqual([]);
@@ -170,6 +199,38 @@ describe('Navidrome OpenSubsonic client', () => {
     await expect(client({ album: { id: 123 } }).api.album('a')).rejects.toThrow(
       'unsupported response',
     );
+  });
+  it('discovers playback reporting and sends position without incrementing play counts', async () => {
+    const fetcher = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(
+        response({
+          openSubsonicExtensions: [{ name: 'playbackReport', versions: [1] }],
+        }),
+      )
+      .mockResolvedValueOnce(response({}));
+    const api = new NavidromeClient(connection, fetcher);
+    expect(await api.supportsPlaybackReport()).toBe(true);
+    await api.reportPlayback('song/1', 'paused', 12.345);
+    const url = new URL(String(fetcher.mock.calls[1]?.[0]));
+    expect(url.pathname).toBe('/subpath/rest/reportPlayback.view');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      mediaId: 'song/1',
+      mediaType: 'song',
+      positionMs: '12345',
+      state: 'paused',
+      ignoreScrobble: 'true',
+    });
+  });
+  it('uses a non-submission scrobble for legacy Now Playing', async () => {
+    const { api, fetcher } = client({});
+    await api.reportNowPlaying('song/1');
+    const url = calledUrl(fetcher);
+    expect(url.pathname).toBe('/subpath/rest/scrobble.view');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      id: 'song/1',
+      submission: 'false',
+    });
   });
   it('builds encoded artwork and stream URLs for the current session', () => {
     const { api } = client({});

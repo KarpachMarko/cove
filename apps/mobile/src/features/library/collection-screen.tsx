@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react';
 import { FlatList } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -27,8 +28,18 @@ export function CollectionScreen({
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const { library } = useServices();
-  const playSongs = useSongPlayback();
   const songs = useSongs(kind === 'songs');
+  const {
+    play,
+    isPending: preparingPlayback,
+    invalidate,
+  } = useSongPlayback(songs.data?.pages ?? []);
+  const playSong = useCallback(
+    (song: Song) => {
+      if (!preparingPlayback) play(song);
+    },
+    [play, preparingPlayback],
+  );
   const albums = useAlbums(kind === 'albums');
   const artists = useArtists(kind === 'artists');
   const playlists = usePlaylists(kind === 'playlists');
@@ -40,34 +51,46 @@ export function CollectionScreen({
         : kind === 'artists'
           ? artists
           : playlists;
-  const songData = songs.data?.pages.flat() ?? [];
-  const rows: Row[] =
-    kind === 'songs'
-      ? songData.map((data) => ({ kind: 'song', data }))
-      : kind === 'albums'
-        ? (albums.data?.pages.flat() ?? []).map((data) => ({
-            kind: 'album',
-            data,
-          }))
-        : kind === 'artists'
-          ? (artists.data ?? []).map((data) => ({ kind: 'artist', data }))
-          : (playlists.data ?? []).map((data) => ({ kind: 'playlist', data }));
+  const rows = useMemo<Row[]>(() => {
+    switch (kind) {
+      case 'songs':
+        return (
+          songs.data?.pages.flatMap((page) =>
+            page.map((data) => ({ kind: 'song', data })),
+          ) ?? []
+        );
+      case 'albums':
+        return (
+          albums.data?.pages.flatMap((page) =>
+            page.map((data) => ({ kind: 'album', data })),
+          ) ?? []
+        );
+      case 'artists':
+        return artists.data?.map((data) => ({ kind: 'artist', data })) ?? [];
+      case 'playlists':
+        return (
+          playlists.data?.map((data) => ({ kind: 'playlist', data })) ?? []
+        );
+    }
+  }, [kind, songs.data, albums.data, artists.data, playlists.data]);
   const more =
     kind === 'songs' ? songs : kind === 'albums' ? albums : undefined;
   return (
     <Screen>
       <FlatList
         data={rows}
+        windowSize={9}
         keyExtractor={(item) => item.data.id}
         refreshing={query.isRefetching}
         onRefresh={() => {
+          if (kind === 'songs') invalidate();
           void query.refetch();
         }}
         ListHeaderComponent={
           <PageHeading
             title={title}
             subtitle={
-              playSongs.isPending
+              preparingPlayback
                 ? 'Preparing your library for playback…'
                 : undefined
             }
@@ -75,9 +98,9 @@ export function CollectionScreen({
               kind === 'songs' ? (
                 <Button
                   variant="secondary"
-                  loading={playSongs.isPending}
-                  disabled={!songData.length}
-                  onPress={() => playSongs.mutate({ shuffle: true })}
+                  loading={preparingPlayback}
+                  disabled={!rows.length}
+                  onPress={() => play()}
                 >
                   Shuffle
                 </Button>
@@ -106,15 +129,7 @@ export function CollectionScreen({
         renderItem={({ item }) => {
           switch (item.kind) {
             case 'song':
-              return (
-                <TrackRow
-                  song={item.data}
-                  onPlay={() => {
-                    if (!playSongs.isPending)
-                      playSongs.mutate({ startId: item.data.id });
-                  }}
-                />
-              );
+              return <TrackRow song={item.data} onPlay={playSong} />;
             case 'album':
               return (
                 <EntityRow
@@ -161,12 +176,6 @@ export function CollectionScreen({
         }}
         ListFooterComponent={
           <>
-            {playSongs.error && (
-              <Notice
-                title="Could not prepare playback"
-                message={playSongs.error.message}
-              />
-            )}
             {query.isError && rows.length > 0 && (
               <Notice
                 title="Could not refresh this collection"

@@ -1,14 +1,22 @@
 import { Pressable, View } from 'react-native';
-import { Pause, Play, SkipForward } from 'lucide-react-native';
-import { usePlayback } from './playback-provider';
-import { useServices } from '../../app/session';
+import { ListMusic, Pause, Play, SkipForward } from 'lucide-react-native';
+import {
+  usePlaybackActions,
+  usePlaybackBusy,
+  usePlaybackQueue,
+  usePlaybackSummary,
+} from './playback-provider';
+import { MiniPlayerGesture, useOpenPlayer } from './player-overlay';
 import { Artwork } from '../../components/ui/artwork';
 import { IconButton } from '../../components/ui/button';
+import { colors } from '../../theme/tokens';
 import { Text } from '../../components/ui/text';
-export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
-  const { current, status, toggle, next, entries, error, busy, message } =
-    usePlayback();
-  const { library } = useServices();
+export function MiniPlayer() {
+  const open = useOpenPlayer();
+  const { current, currentIndex, entries, error } = usePlaybackQueue();
+  const { playing, buffering, message } = usePlaybackSummary();
+  const { toggle, next, artwork } = usePlaybackActions();
+  const busy = usePlaybackBusy();
   if (!current)
     return error || busy ? (
       <View className="mx-3 mb-2 rounded-2xl bg-secondary p-4">
@@ -18,35 +26,43 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
       </View>
     ) : null;
   return (
-    <View className="mx-3 mb-2 flex-row items-center gap-1 rounded-2xl border border-line bg-secondary p-2">
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={`Open now playing: ${current.title}`}
-        className="min-h-12 flex-1 flex-row items-center gap-3"
-      >
-        <Artwork uri={library.artwork(current.coverArt, 160)} />
-        <View className="flex-1">
-          <Text variant="label" numberOfLines={1}>
-            {current.title}
-          </Text>
-          <Text variant="caption" numberOfLines={1}>
-            {error ??
-              message ??
-              (status.buffering ? 'Buffering…' : current.artist)}
-          </Text>
-        </View>
-      </Pressable>
+    <View className="mx-3 mb-2 flex-row items-center gap-1 rounded-2xl bg-secondary px-2 py-1">
+      <MiniPlayerGesture>
+        <Pressable
+          onPress={() => open()}
+          accessibilityRole="button"
+          accessibilityLabel={`Open now playing: ${current.title}`}
+          className="min-h-12 flex-row items-center gap-3"
+        >
+          <Artwork uri={artwork(current, 160)} />
+          <View className="flex-1">
+            <Text variant="label" numberOfLines={1}>
+              {current.title}
+            </Text>
+            <Text variant="caption" numberOfLines={1}>
+              {error ?? message ?? (buffering ? 'Buffering…' : current.artist)}
+            </Text>
+          </View>
+        </Pressable>
+      </MiniPlayerGesture>
       <IconButton
-        icon={status.playing ? Pause : Play}
-        label={status.playing ? 'Pause' : 'Play'}
+        tint={colors.foreground}
+        icon={playing ? Pause : Play}
+        label={playing ? 'Pause' : 'Play'}
         onPress={toggle}
       />
       <IconButton
+        tint={colors.foreground}
         icon={SkipForward}
         label="Next track"
-        disabled={status.currentIndex >= entries.length - 1}
+        disabled={currentIndex >= entries.length - 1}
         onPress={next}
+      />
+      <IconButton
+        tint={colors.foreground}
+        icon={ListMusic}
+        label="Show queue"
+        onPress={() => open(true)}
       />
     </View>
   );

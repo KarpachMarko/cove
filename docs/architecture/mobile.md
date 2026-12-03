@@ -2,7 +2,7 @@
 
 ## Decisions
 
-Cove starts with **React Native, Expo SDK 58, and TypeScript**, targeting **iOS and Android only**. Expo generates the native projects from `app.config.ts`; generated `ios/` and `android/` folders are ignored. Development builds include the audio background service and secure-storage modules. Expo Go is not the playback acceptance environment.
+Cove starts with **React Native, Expo SDK 58, and TypeScript**, targeting **iOS and Android 12 (API 31) or later**. Expo generates the native projects from `app.config.ts`; generated `ios/` and `android/` folders are ignored. Development builds include the audio background service and secure-storage modules. Expo Go is not the playback acceptance environment.
 
 **NativeWind 4 / Tailwind 3** provides `className` styling on native views. Shared native components in `components/ui` own buttons, text, text inputs, notices, and artwork. They follow shadcn's small, source-owned component approach. Browser shadcn/Radix components are not compatible with native views and are not installed. More complex native controls can adopt React Native Reusables primitives when needed. Babel and Metro use their supported CommonJS configuration entry points; application, Tailwind, Expo, lint, and test configuration use TypeScript.
 
@@ -63,17 +63,16 @@ The Navidrome integration uses its supported OpenSubsonic API rather than privat
 
 `createPlaylist` is the protocol's existing-playlist replacement operation, not creation of a replacement playlist. It retains the playlist ID and metadata and preserves repeated song IDs. Cove only enables editing on playlists owned by the current user and not marked readonly. Saves are explicit, block further order edits while in flight, retain drafts on failure, and protect unsaved changes on navigation. The API does not provide an order revision precondition: simultaneous edits from another client remain last-write-wins, and need a service contract if conflict detection becomes required.
 
-Song and album browsing is paginated. Album and playlist play use their complete detail response. Starting a whole-library listening session fetches all song pages first, with a preparing state, so playback does not stop at the loaded UI page. The artist index and playlist list are unpaginated because their OpenSubsonic endpoints are unpaginated. Large-library preparation and those indexes need device profiling.
+Song and album browsing is paginated. Album and playlist play use their complete detail response. All Songs starts from loaded browse pages and fetches subsequent pages during playback. A cold library shuffle starts with a small `getRandomSongs` batch and shuffles the remainder as it loads. The authenticated query cache can reuse a recent complete library snapshot. The artist index and playlist list are unpaginated.
 
 ZenSync contracts were inspected in `~/SoftwareDev/zensync`, particularly `internal/app/api_keys.go`, `providers.go`, `requests.go`, and `web/src/lib/api.ts`:
 
 - `GET /api/v2/search?q=…&provider=deezer|lossless&details=1`, bearer authentication.
 - `POST /api/v2/requests`, JSON `{ target }`, bearer authentication and a stable `Idempotency-Key` reused on retry.
 - Target identities stay `deezer:track:<id>` or `lossless:track:<source>:<id>`; source IDs must never be merged across providers.
-- Provider search, provider availability, request acceptance, completed acquisition, and library playability are separate states. Cove currently offers submission and explicitly reports that a submitted request is not playable. It does not invent a streaming URL or pretend submission completed acquisition.
+- Provider search includes album results and requests Deezer artists with `artists=1`. The app uses source-qualified targets for album details and Deezer artist details.
 - A successful request and its retry identity survive virtualized row unmounts within the authenticated session. This receipt is not a durable cross-launch acquisition tracker. Status polling and acquisition-to-library identity mapping are still needed for that feature.
-- Provider previews are not implemented. The current bearer allowlist does not authorize ZenSync's provider audio proxy. If previews become required, add and review the appropriate scoped API in a separate ZenSync PR first.
-- Any newly required service capability must be added as a proper backend contract in a separate PR, rather than approximated by scraping, private endpoints, or client-side workarounds.
+- Full-track provider playback uses `GET /api/v2/providers/{provider}/stream` with `stream:read` on a compatible ZenSync server. Cove sends the bearer key in native audio request headers and uses a separate listening session ID for range requests. Library acquisition continues to use its own request flow.
 
 Library, Deezer, and lossless.am queries fail and retry independently. Search scopes are native state. Known matches in loaded library search pages are deduplicated in All; Providers scope can play a known match from the library. Matching requires normalized title, artist, album, and a two-second duration tolerance. This is conservative metadata matching, not an authoritative recording identity map. Unloaded library pages can contain additional duplicates. Exact cross-service deduplication/readiness needs a supported identity contract before it can be guaranteed.
 
@@ -81,11 +80,11 @@ Library, Deezer, and lossless.am queries fail and retry independently. Search sc
 
 Expo Audio's native playlist is the playback authority, including automatic track progression. The application does not depend on a JavaScript end-of-track callback running while suspended. The adapter enables background playback, silent-mode playback, interruption handling, and system lock-screen controls. Microphone permissions and background recording are disabled.
 
-Queue entries have unique occurrence keys independent of song IDs. Play next inserts immediately after the active occurrence; Play last appends. Only upcoming occurrences can move, so queue reordering never replaces the currently playing audio. Full player, mini-player, and queue subscribe to one provider. The playlist editor owns its own draft and never mutates the listening queue. Horizontal track swipes and a visible action menu offer the same queue commands; reorder arrows offer labeled, accessible controls.
+Queue entries have unique occurrence keys independent of song IDs. Play next inserts immediately after the active occurrence; Play last appends. Only upcoming occurrences can move, so queue reordering never replaces the currently playing audio. Full player, mini-player, and queue share a provider with separate subscriptions for playback progress, queue data, and controls. The playlist editor owns its own draft. Queue and playlist lists use drag handles with accessibility actions. Played tracks stay in history when copied to Up Next. Horizontal song swipes and the song action drawer offer the same queue commands.
 
-Native playlists retain the entire queue. JS updates full lock-screen metadata when index events are delivered; actual background metadata refresh, media-button behavior, interruptions, and end-of-queue behavior must be checked on both platforms. Native seek uses seconds and only enables after a duration is loaded. There is no automatic radio continuation or repeat queue.
+Cove starts the native playlist with a short range around the selected track and adds upcoming tracks in batches. The Android Expo Audio patch submits the initial sources as one Media3 timeline update. The native player advances through tracks it already has while JS fills the queue and updates lock-screen metadata. Navidrome tracks report playback transitions through the supported server endpoint. Inside the app, Previous can load earlier tracks outside the native history. Native seek uses seconds and enables when a duration is loaded. See [playback device validation](../../tasks/playback-device-validation.md) for performance and background checks.
 
-Queue state is session-local. Cross-launch queue restoration, downloads, lyrics, casting, recommendations, playlist creation/renaming/deletion, and provider previews are outside this implementation.
+Queue state is session-local. Cross-launch queue restoration, downloads, lyrics, casting, recommendations, and playlist creation, renaming, and deletion are outside this implementation.
 
 ## References
 

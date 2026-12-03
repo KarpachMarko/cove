@@ -1,0 +1,22 @@
+diff --git a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+index bf3f9c5e5535ddf5e98484310642aa73bd6ae86c..e8f57bab3771ad20235ef3868aa0285d9151d942 100644
+--- a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
++++ b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+@@ -64,13 +64,12 @@ class AudioPlaylist(
+ 
+   fun loadInitialPlaylist() {
+     val validSources = mutableListOf<AudioSource>()
+-    sources.forEach { source ->
+-      createMediaItemForSource?.invoke(source)?.let { mediaItem ->
+-        validSources.add(source)
+-        ref.addMediaItem(mediaItem)
+-      }
++    val mediaItems = sources.mapNotNull { source ->
++      createMediaItemForSource?.invoke(source)?.also { validSources.add(source) }
+     }
+     sources = validSources
++    // Submit one timeline update when the playlist is initially loaded.
++    ref.addMediaItems(mediaItems)
+     ref.prepare()
+   }
+ 

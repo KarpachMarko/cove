@@ -3,7 +3,7 @@ import type { TextProps } from 'react-native';
 const variants = {
   body: 'text-base text-foreground',
   title: 'text-4xl font-bold tracking-tight text-foreground',
-  heading: 'text-xl font-semibold text-foreground',
+  heading: 'text-xl font-bold tracking-tight text-foreground',
   caption: 'text-sm text-muted',
   label: 'text-base font-semibold text-foreground',
 } as const;

@@ -1,6 +1,7 @@
 import '../../global.css';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -16,6 +17,7 @@ import { SessionProvider, useSession } from './session';
 import { Navigation } from './navigation';
 import { ConnectionScreen } from '../features/connection/connection-screen';
 import { PlaybackProvider } from '../features/playback/playback-provider';
+import { SongActionsProvider } from '../features/playback/song-actions';
 function AuthenticatedApp() {
   // A new account gets a new cache. Late responses from a disconnected account
   // can only reach its discarded QueryClient, never a later session.
@@ -30,7 +32,9 @@ function AuthenticatedApp() {
   return (
     <QueryClientProvider client={queryClient}>
       <PlaybackProvider>
-        <Navigation />
+        <SongActionsProvider>
+          <Navigation />
+        </SongActionsProvider>
       </PlaybackProvider>
     </QueryClientProvider>
   );
@@ -56,22 +60,24 @@ export default function App() {
     };
   }, []);
   return (
-    <SafeAreaProvider>
-      <KeyboardProvider>
-        <SafeAreaView
-          edges={['top', 'left', 'right']}
-          className="flex-1 bg-background"
-        >
-          <StatusBar style="dark" />
-          <ErrorBoundary>
-            <QueryClientProvider client={queryClient}>
-              <SessionProvider>
-                <ConnectedApp />
-              </SessionProvider>
-            </QueryClientProvider>
-          </ErrorBoundary>
-        </SafeAreaView>
-      </KeyboardProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <KeyboardProvider>
+          <SafeAreaView
+            edges={['top', 'left', 'right']}
+            className="flex-1 bg-background"
+          >
+            <StatusBar style="dark" />
+            <ErrorBoundary>
+              <QueryClientProvider client={queryClient}>
+                <SessionProvider>
+                  <ConnectedApp />
+                </SessionProvider>
+              </QueryClientProvider>
+            </ErrorBoundary>
+          </SafeAreaView>
+        </KeyboardProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

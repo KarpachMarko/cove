@@ -1,18 +1,13 @@
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { PropsWithChildren } from 'react';
-import {
-  NavigationContainer,
-  DefaultTheme,
-  useNavigation,
-} from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   BottomTabBar,
   createBottomTabNavigator,
 } from '@react-navigation/bottom-tabs';
-import { Library, Search } from 'lucide-react-native';
+import { ChevronLeft, Library, Search } from 'lucide-react-native';
 import type { RootStackParams, TabParams } from './navigation-types';
 import { LibraryScreen } from '../features/library/library-screen';
 import { CollectionScreen } from '../features/library/collection-screen';
@@ -20,26 +15,26 @@ import { AlbumScreen } from '../features/library/album-screen';
 import { ArtistScreen } from '../features/library/artist-screen';
 import { PlaylistScreen } from '../features/playlists/playlist-screen';
 import { SearchScreen } from '../features/search/search-screen';
+import {
+  ProviderAlbumScreen,
+  ProviderArtistScreen,
+} from '../features/search/provider-details';
 import { SettingsScreen } from '../features/connection/settings-screen';
-import { PlayerScreen } from '../features/playback/player-screen';
-import { QueueScreen } from '../features/playback/queue-screen';
+import { PlayerOverlay } from '../features/playback/player-overlay';
 import { MiniPlayer } from '../features/playback/mini-player';
 import { colors } from '../theme/tokens';
+import { IconButton } from '../components/ui/button';
 const Stack = createNativeStackNavigator<RootStackParams>();
 const Tabs = createBottomTabNavigator<TabParams>();
 function Footer({ children }: PropsWithChildren) {
-  const navigation =
-    useNavigation<NativeStackNavigationProp<RootStackParams>>();
   return (
     <SafeAreaView edges={['bottom']} className="flex-1 bg-background">
       {children}
-      <MiniPlayer onOpen={() => navigation.navigate('Player')} />
+      <MiniPlayer />
     </SafeAreaView>
   );
 }
 function HomeTabs() {
-  const navigation =
-    useNavigation<NativeStackNavigationProp<RootStackParams>>();
   return (
     <Tabs.Navigator
       screenOptions={{
@@ -55,7 +50,7 @@ function HomeTabs() {
       }}
       tabBar={(props) => (
         <View className="bg-background">
-          <MiniPlayer onOpen={() => navigation.navigate('Player')} />
+          <MiniPlayer />
           <BottomTabBar {...props} />
         </View>
       )}
@@ -81,84 +76,94 @@ function HomeTabs() {
 }
 export function Navigation() {
   return (
-    <NavigationContainer
-      theme={{
-        ...DefaultTheme,
-        colors: {
-          ...DefaultTheme.colors,
-          primary: colors.primary,
-          background: colors.background,
-          card: colors.background,
-          text: colors.foreground,
-          border: colors.line,
-        },
-      }}
-    >
-      <Stack.Navigator
-        screenOptions={{
-          headerShadowVisible: false,
-          headerTintColor: colors.primary,
-          contentStyle: { backgroundColor: colors.background },
-          headerBackButtonDisplayMode: 'minimal',
+    <PlayerOverlay>
+      <NavigationContainer
+        theme={{
+          ...DefaultTheme,
+          colors: {
+            ...DefaultTheme.colors,
+            primary: colors.primary,
+            background: colors.background,
+            card: colors.background,
+            text: colors.foreground,
+            border: colors.line,
+          },
         }}
       >
-        <Stack.Screen
-          name="Home"
-          component={HomeTabs}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="Collection"
-          options={({ route }) => ({ title: route.params.title })}
+        <Stack.Navigator
+          screenOptions={{
+            contentStyle: { backgroundColor: colors.background },
+            header: ({ navigation, back }) =>
+              back ? (
+                <View className="flex-row bg-background px-2">
+                  <IconButton
+                    icon={ChevronLeft}
+                    label="Go back"
+                    onPress={() => navigation.goBack()}
+                  />
+                </View>
+              ) : null,
+          }}
         >
-          {({ route }) => (
-            <Footer>
-              <CollectionScreen {...route.params} />
-            </Footer>
-          )}
-        </Stack.Screen>
-        <Stack.Screen name="Album" options={{ title: 'Album' }}>
-          {({ route }) => (
-            <Footer>
-              <AlbumScreen id={route.params.id} />
-            </Footer>
-          )}
-        </Stack.Screen>
-        <Stack.Screen name="Artist" options={{ title: 'Artist' }}>
-          {({ route }) => (
-            <Footer>
-              <ArtistScreen id={route.params.id} />
-            </Footer>
-          )}
-        </Stack.Screen>
-        <Stack.Screen name="Playlist" options={{ title: 'Playlist' }}>
-          {({ route }) => (
-            <Footer>
-              <PlaylistScreen id={route.params.id} />
-            </Footer>
-          )}
-        </Stack.Screen>
-        <Stack.Screen name="Connections" options={{ title: 'Connections' }}>
-          {() => (
-            <Footer>
-              <SettingsScreen />
-            </Footer>
-          )}
-        </Stack.Screen>
-        <Stack.Screen
-          name="Player"
-          options={{ title: 'Now playing', presentation: 'modal' }}
-        >
-          {({ navigation }) => (
-            <PlayerScreen onQueue={() => navigation.navigate('Queue')} />
-          )}
-        </Stack.Screen>
-        <Stack.Screen
-          name="Queue"
-          component={QueueScreen}
-          options={{ title: 'Queue' }}
-        />
-      </Stack.Navigator>
-    </NavigationContainer>
+          <Stack.Screen
+            name="Home"
+            component={HomeTabs}
+            options={{ headerShown: false }}
+          />
+          <Stack.Screen
+            name="Collection"
+            options={({ route }) => ({ title: route.params.title })}
+          >
+            {({ route }) => (
+              <Footer>
+                <CollectionScreen {...route.params} />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="Album" options={{ title: 'Album' }}>
+            {({ route }) => (
+              <Footer>
+                <AlbumScreen id={route.params.id} />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="Artist" options={{ title: 'Artist' }}>
+            {({ route }) => (
+              <Footer>
+                <ArtistScreen id={route.params.id} />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="ProviderArtist" options={{ title: 'Artist' }}>
+            {({ route }) => (
+              <Footer>
+                <ProviderArtistScreen artist={route.params.artist} />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="ProviderAlbum" options={{ title: 'Album' }}>
+            {({ route }) => (
+              <Footer>
+                <ProviderAlbumScreen album={route.params.album} />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="Playlist" options={{ title: 'Playlist' }}>
+            {({ route }) => (
+              <Footer>
+                <PlaylistScreen id={route.params.id} />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="Connections" options={{ title: 'Settings' }}>
+            {() => (
+              <Footer>
+                <SettingsScreen />
+              </Footer>
+            )}
+          </Stack.Screen>
+        </Stack.Navigator>
+      </NavigationContainer>
+    </PlayerOverlay>
   );
 }

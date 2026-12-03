@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
-import { sessionSchema } from '@cove/core';
-import type { CredentialStorage } from '@cove/core';
+import { sessionSchema, streamQualitySchema } from '@cove/core';
+import type { CredentialStorage, StreamQuality } from '@cove/core';
 const key = 'cove.session.v1';
 export const credentials: CredentialStorage = {
   async load() {
@@ -20,5 +20,18 @@ export const credentials: CredentialStorage = {
   },
   clear() {
     return SecureStore.deleteItemAsync(key);
+  },
+};
+
+const qualityKey = 'cove.streaming-quality.v1';
+export const streamQualityStorage = {
+  async load(): Promise<StreamQuality> {
+    const value = await SecureStore.getItemAsync(qualityKey);
+    return streamQualitySchema.safeParse(value).data ?? 'server';
+  },
+  save(quality: StreamQuality) {
+    return SecureStore.setItemAsync(qualityKey, quality, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
   },
 };

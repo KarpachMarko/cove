@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import { FormScrollView } from '../../components/ui/form-scroll-view';
+import { StreamQualitySettings } from './stream-quality-settings';
 import { ZenSyncConnectionForm } from './zensync-connection-form';
 import { useMutation } from '@tanstack/react-query';
 import { useSession } from '../../app/session';
@@ -12,8 +13,9 @@ export function SettingsScreen() {
   return (
     <Screen>
       <FormScrollView>
-        <PageHeading title="Connections" />
+        <PageHeading title="Settings" />
         <View className="gap-5 px-5 pb-8">
+          <StreamQualitySettings />
           <Text variant="heading">Navidrome</Text>
           <Text>{session?.navidrome.url}</Text>
           <Text variant="caption">
