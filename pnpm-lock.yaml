@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  expo-audio@58.0.12: 7a950b23ba136a2897c8f535208357d01713f00e0ab39efd85814cff55397e13
+  expo-audio@58.0.12: acef08a1680fce29453ed066f880c9636c35f8c2aa5e48f4c40a6f8467d4a33a
 
 importers:
 
@@ -231,7 +231,7 @@ importers:
         version: 58.0.21(419d5b6105c44261005c6e3479ecd566)
       expo-audio:
         specifier: ~58.0.12
-        version: 58.0.12(patch_hash=7a950b23ba136a2897c8f535208357d01713f00e0ab39efd85814cff55397e13)(6441b3bd6a13e0e4a45878b766d79abe)
+        version: 58.0.12(patch_hash=acef08a1680fce29453ed066f880c9636c35f8c2aa5e48f4c40a6f8467d4a33a)(6441b3bd6a13e0e4a45878b766d79abe)
       expo-build-properties:
         specifier: ~58.0.12
         version: 58.0.12(expo@58.1.1(@babel/core@7.29.13(supports-color@8.1.1))(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))
@@ -241,6 +241,9 @@ importers:
       expo-dev-client:
         specifier: ~58.0.22
         version: 58.0.22(3cdd7b00bbd5a5d0936d66996c6d577b)
+      expo-file-system:
+        specifier: ~58.0.16
+        version: 58.0.16(3cdd7b00bbd5a5d0936d66996c6d577b)
       expo-secure-store:
         specifier: ~58.0.3
         version: 58.0.3(expo@58.1.1(@babel/core@7.29.13(supports-color@8.1.1))(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3))
@@ -5894,7 +5897,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-audio@58.0.12(patch_hash=7a950b23ba136a2897c8f535208357d01713f00e0ab39efd85814cff55397e13)(6441b3bd6a13e0e4a45878b766d79abe):
+  expo-audio@58.0.12(patch_hash=acef08a1680fce29453ed066f880c9636c35f8c2aa5e48f4c40a6f8467d4a33a)(6441b3bd6a13e0e4a45878b766d79abe):
     dependencies:
       expo: 58.1.1(@babel/core@7.29.13(supports-color@8.1.1))(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
       expo-asset: 58.0.21(419d5b6105c44261005c6e3479ecd566)

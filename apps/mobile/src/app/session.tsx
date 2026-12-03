@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavidromeClient, ZenSyncClient } from '@cove/core';
 import type { Session } from '@cove/core';
 import { credentials } from '../platform/credentials';
+import { playbackStorage } from '../platform/playback-storage';
+import { playbackScope } from '../features/playback/checkpoint-scope';
 import { Loading, Notice, Screen } from '../components/ui/screen';
 
 type SessionContextValue = {
@@ -32,7 +34,13 @@ export function SessionProvider({ children }: PropsWithChildren) {
   });
   const clear = useMutation({
     mutationFn: async () => {
+      const current =
+        sessionOverride === undefined ? restored.data : sessionOverride;
       await credentials.clear();
+      if (current)
+        await playbackStorage
+          .clear(playbackScope(current.navidrome))
+          .catch(() => undefined);
       await queryClient.cancelQueries({
         predicate: (query) => query.queryKey[0] !== 'credentials',
       });

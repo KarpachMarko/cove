@@ -28,6 +28,7 @@ export interface AudioEngine {
   move(track: AudioTrack, from: number, to: number): void;
   play(): void;
   pause(): void;
+  skipTo(index: number): void;
   next(): void;
   previous(): void;
   seek(seconds: number): Promise<void>;

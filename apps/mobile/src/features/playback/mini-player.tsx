@@ -1,4 +1,4 @@
-import { Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { ListMusic, Pause, Play, SkipForward } from 'lucide-react-native';
 import {
   usePlaybackActions,
@@ -19,10 +19,17 @@ export function MiniPlayer() {
   const busy = usePlaybackBusy();
   if (!current)
     return error || busy ? (
-      <View className="mx-3 mb-2 rounded-2xl bg-secondary p-4">
-        <Text accessibilityLiveRegion="polite" variant="caption">
-          {error ?? 'Preparing playback…'}
-        </Text>
+      <View className="mx-3 mb-2 min-h-14 flex-row items-center justify-center rounded-2xl bg-secondary px-3">
+        {busy ? (
+          <ActivityIndicator
+            color={colors.primary}
+            accessibilityLabel="Loading track"
+          />
+        ) : (
+          <Text accessibilityLiveRegion="polite" variant="caption">
+            {error}
+          </Text>
+        )}
       </View>
     ) : null;
   return (
@@ -40,17 +47,26 @@ export function MiniPlayer() {
               {current.title}
             </Text>
             <Text variant="caption" numberOfLines={1}>
-              {error ?? message ?? (buffering ? 'Buffering…' : current.artist)}
+              {error ?? message ?? current.artist}
             </Text>
           </View>
         </Pressable>
       </MiniPlayerGesture>
-      <IconButton
-        tint={colors.foreground}
-        icon={playing ? Pause : Play}
-        label={playing ? 'Pause' : 'Play'}
-        onPress={toggle}
-      />
+      {busy || (buffering && !error) ? (
+        <View className="min-w-12 items-center justify-center">
+          <ActivityIndicator
+            color={colors.primary}
+            accessibilityLabel="Loading track"
+          />
+        </View>
+      ) : (
+        <IconButton
+          tint={colors.foreground}
+          icon={playing ? Pause : Play}
+          label={playing ? 'Pause' : 'Play'}
+          onPress={toggle}
+        />
+      )}
       <IconButton
         tint={colors.foreground}
         icon={SkipForward}

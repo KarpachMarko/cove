@@ -9,7 +9,7 @@ import {
   usePlaybackStatus,
 } from './playback-provider';
 import { Artwork } from '../../components/ui/artwork';
-import { Button, IconButton } from '../../components/ui/button';
+import { IconButton } from '../../components/ui/button';
 import { Text } from '../../components/ui/text';
 import { colors } from '../../theme/tokens';
 import { Notice } from '../../components/ui/screen';
@@ -18,11 +18,9 @@ export function time(seconds: number) {
 }
 export function PlayerScreen({
   expanded,
-  onQueue,
   dismissArtwork,
 }: {
   expanded: boolean;
-  onQueue: () => void;
   dismissArtwork: ReturnType<typeof Gesture.Pan>;
 }) {
   const { current, error, entries } = usePlaybackQueue();
@@ -106,9 +104,6 @@ export function PlayerScreen({
             {error}
           </Text>
         )}
-        <Button variant="secondary" onPress={onQueue}>
-          View queue
-        </Button>
       </ScrollView>
     </View>
   );

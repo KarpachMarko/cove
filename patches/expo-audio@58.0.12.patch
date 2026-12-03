@@ -1,8 +1,56 @@
+diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/src/main/java/expo/modules/audio/AudioModule.kt
+index 6c81fce..9557d5e 100644
+--- a/android/src/main/java/expo/modules/audio/AudioModule.kt
++++ b/android/src/main/java/expo/modules/audio/AudioModule.kt
+@@ -907,18 +907,7 @@ class AudioModule : Module() {
+             DefaultDataSource.Factory(context)
+           )
+           playlist.loopMode = loop
+-          playlist.setMediaItemCreator { source ->
+-            source.uri?.let { uriString ->
+-              val uri = uriString.toUri()
+-              when {
+-                isRawResource(uri) -> {
+-                  val file = getResourceName(uri, uriString)
+-                  MediaItem.fromUri(getRawResourceURI(file))
+-                }
+-                else -> MediaItem.fromUri(uri)
+-              }
+-            }
+-          }
++          playlist.setMediaSourceCreator(::createMediaItem)
+           playlist.loadInitialPlaylist()
+           playlist.onPlaybackStateChange = { isPlaying ->
+             if (!isPlaying) {
 diff --git a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
-index bf3f9c5e5535ddf5e98484310642aa73bd6ae86c..e8f57bab3771ad20235ef3868aa0285d9151d942 100644
+index bf3f9c5..8ad8801 100644
 --- a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
 +++ b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
-@@ -64,13 +64,12 @@ class AudioPlaylist(
+@@ -8,6 +8,7 @@ import androidx.media3.common.Player
+ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
++import androidx.media3.exoplayer.source.MediaSource
+ import androidx.media3.datasource.DataSource
+ import androidx.media3.session.MediaSession
+ import expo.modules.audio.service.AudioPlaybackServiceConnection
+@@ -51,26 +52,25 @@ class AudioPlaylist(
+   val currentTrackIndex get() = ref.currentMediaItemIndex
+   val trackCount get() = ref.mediaItemCount
+ 
+-  private var createMediaItemForSource: ((AudioSource) -> MediaItem?)? = null
++  private var createMediaSourceForSource: ((AudioSource) -> MediaSource?)? = null
+ 
+   init {
+     installPlayerListeners()
+     startUpdating()
+   }
+ 
+-  fun setMediaItemCreator(creator: (AudioSource) -> MediaItem?) {
+-    this.createMediaItemForSource = creator
++  fun setMediaSourceCreator(creator: (AudioSource) -> MediaSource?) {
++    this.createMediaSourceForSource = creator
+   }
  
    fun loadInitialPlaylist() {
      val validSources = mutableListOf<AudioSource>()
@@ -11,12 +59,44 @@ index bf3f9c5e5535ddf5e98484310642aa73bd6ae86c..e8f57bab3771ad20235ef3868aa0285d
 -        validSources.add(source)
 -        ref.addMediaItem(mediaItem)
 -      }
-+    val mediaItems = sources.mapNotNull { source ->
-+      createMediaItemForSource?.invoke(source)?.also { validSources.add(source) }
++    val mediaSources = sources.mapNotNull { source ->
++      createMediaSourceForSource?.invoke(source)?.also { validSources.add(source) }
      }
      sources = validSources
-+    // Submit one timeline update when the playlist is initially loaded.
-+    ref.addMediaItems(mediaItems)
++    // Keep per-track request headers and submit the initial queue in one update.
++    ref.addMediaSources(mediaSources)
      ref.prepare()
    }
  
+@@ -149,9 +149,9 @@ class AudioPlaylist(
+   }
+ 
+   fun add(source: AudioSource) {
+-    val mediaItem = createMediaItemForSource?.invoke(source) ?: return
++    val mediaSource = createMediaSourceForSource?.invoke(source) ?: return
+     sources.add(source)
+-    ref.addMediaItem(mediaItem)
++    ref.addMediaSource(mediaSource)
+     sendStatusUpdate(mapOf("trackCount" to trackCount))
+   }
+ 
+@@ -159,9 +159,9 @@ class AudioPlaylist(
+     if (index !in 0..trackCount) {
+       return
+     }
+-    val mediaItem = createMediaItemForSource?.invoke(source) ?: return
++    val mediaSource = createMediaSourceForSource?.invoke(source) ?: return
+     sources.add(index, source)
+-    ref.addMediaItem(index, mediaItem)
++    ref.addMediaSource(index, mediaSource)
+     sendStatusUpdate(mapOf("trackCount" to trackCount))
+   }
+ 
+@@ -213,6 +213,7 @@ class AudioPlaylist(
+ 
+     return mapOf(
+       "id" to id,
++      "hasError" to (ref.playerError != null),
+       "currentIndex" to currentTrackIndex,
+       "trackCount" to trackCount,
+       "currentTime" to currentTime,

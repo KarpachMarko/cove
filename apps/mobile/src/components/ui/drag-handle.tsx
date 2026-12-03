@@ -29,7 +29,9 @@ export function DragHandle({
         onPlayNext ? `Queue again: ${title}` : `Reorder ${title}`
       }
       accessibilityHint={
-        onPlayNext ? 'Drag into Up Next to play again' : 'Drag to reorder'
+        onPlayNext
+          ? 'Drag below the current track to play again'
+          : 'Drag to reorder'
       }
       accessibilityValue={
         onPlayNext ? undefined : { min: 1, now: index + 1, max: count }

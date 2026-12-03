@@ -20,9 +20,8 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ArrowLeft, ChevronDown } from 'lucide-react-native';
+import { ChevronDown, ListMusic } from 'lucide-react-native';
 import { IconButton } from '../../components/ui/button';
-import { Text } from '../../components/ui/text';
 import { PlayerScreen } from './player-screen';
 import { QueueScreen } from './queue-screen';
 import { usePlaybackQueue } from './playback-provider';
@@ -148,39 +147,29 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
           >
             <SafeAreaView edges={['bottom']} className="flex-1">
               {queue ? (
-                <>
-                  <View className="px-3">
-                    <IconButton
-                      icon={ArrowLeft}
-                      label="Back to Now Playing"
-                      onPress={() => setQueue(false)}
-                    />
-                  </View>
-                  <QueueScreen />
-                </>
+                <QueueScreen onBack={() => setQueue(false)} />
               ) : (
                 <>
                   <GestureDetector gesture={dismiss}>
                     <View
                       collapsable={false}
-                      className="min-h-16 flex-row items-center gap-2 px-3"
+                      className="min-h-14 flex-row items-center justify-between px-3"
                     >
                       <IconButton
                         icon={ChevronDown}
-                        label="Close Now Playing"
+                        label="Close player"
                         onPress={close}
                       />
-                      <View className="flex-1 items-center pr-12">
-                        <View className="mb-1 h-1 w-9 rounded-full bg-line" />
-                        <Text variant="caption" accessibilityRole="header">
-                          Now Playing
-                        </Text>
-                      </View>
+                      <View className="h-1 w-9 rounded-full bg-line" />
+                      <IconButton
+                        icon={ListMusic}
+                        label="View queue"
+                        onPress={() => setQueue(true)}
+                      />
                     </View>
                   </GestureDetector>
                   <PlayerScreen
                     expanded={expanded}
-                    onQueue={() => setQueue(true)}
                     dismissArtwork={dismissArtwork}
                   />
                 </>

@@ -89,17 +89,11 @@ export function CollectionScreen({
         ListHeaderComponent={
           <PageHeading
             title={title}
-            subtitle={
-              preparingPlayback
-                ? 'Preparing your library for playback…'
-                : undefined
-            }
             action={
               kind === 'songs' ? (
                 <Button
                   variant="secondary"
-                  loading={preparingPlayback}
-                  disabled={!rows.length}
+                  disabled={preparingPlayback || !rows.length}
                   onPress={() => play()}
                 >
                   Shuffle

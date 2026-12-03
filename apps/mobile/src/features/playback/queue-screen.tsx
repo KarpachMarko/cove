@@ -1,157 +1,203 @@
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { AudioLines, ChevronLeft } from 'lucide-react-native';
+import Animated, {
+  cancelAnimation,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import type { QueueEntry, QueueSong } from '@cove/core';
-import { usePlaybackActions, usePlaybackQueue } from './playback-provider';
+import {
+  usePlaybackActions,
+  usePlaybackArtwork,
+  usePlaybackQueue,
+  usePlaybackSummary,
+} from './playback-provider';
 import { Artwork } from '../../components/ui/artwork';
 import { DragHandle } from '../../components/ui/drag-handle';
+import { IconButton } from '../../components/ui/button';
 import { SortableList } from '../../components/ui/sortable-list';
 import type { SortableRow } from '../../components/ui/sortable-list';
 import { Text } from '../../components/ui/text';
 import { Notice, Screen } from '../../components/ui/screen';
-import { usePlaybackArtwork } from './playback-provider';
+import { colors } from '../../theme/tokens';
 import { queueDropTarget } from './queue-drop';
 
-type QueueRow =
-  | { kind: 'heading'; key: string; label: string }
-  | { kind: 'history' | 'upcoming'; key: string; entry: QueueEntry };
-const rowHeight = 72;
+const rowHeight = 64;
+const keyForRow = (row: QueueEntry) => row.key;
+const emptyQueue = <Notice title="Queue is empty" />;
 
-const keyForRow = (row: QueueRow) => row.key;
-const emptyUpcoming = <Notice title="No upcoming tracks" />;
+function CurrentTrackIndicator() {
+  const { playing, buffering } = usePlaybackSummary();
+  const opacity = useSharedValue(1);
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+
+  useEffect(() => {
+    opacity.set(
+      playing && !buffering
+        ? withRepeat(
+            withTiming(0.45, { duration: 650 }),
+            -1,
+            true,
+            undefined,
+            ReduceMotion.System,
+          )
+        : 1,
+    );
+    return () => cancelAnimation(opacity);
+  }, [buffering, opacity, playing]);
+
+  return (
+    <Animated.View accessible={false} style={style}>
+      <AudioLines size={21} color={colors.primary} />
+    </Animated.View>
+  );
+}
 
 const QueueTrack = memo(function QueueTrack({
   song,
   children,
-  highlighted,
+  current = false,
+  onPlay,
 }: {
   song: QueueSong;
   children?: ReactNode;
-  highlighted?: boolean;
+  current?: boolean;
+  onPlay?: () => void;
 }) {
   const artwork = usePlaybackArtwork();
-  return (
-    <View
-      style={{ height: rowHeight }}
-      className={`flex-row items-center gap-3 border-b border-line px-5 py-2 ${highlighted ? 'bg-secondary' : 'bg-background'}`}
-    >
+  const content = (
+    <>
       <Artwork uri={artwork(song, 160)} />
       <View className="flex-1 gap-1">
-        <Text variant="label" numberOfLines={1}>
+        <Text
+          variant="label"
+          numberOfLines={1}
+          className={current ? 'text-primary' : ''}
+        >
           {song.title}
         </Text>
         <Text variant="caption" numberOfLines={1}>
           {song.artist}
         </Text>
       </View>
+      {current && <CurrentTrackIndicator />}
+    </>
+  );
+
+  return (
+    <View
+      style={{ height: rowHeight }}
+      className={`mx-2 flex-row items-center rounded-xl pl-2 ${current ? 'bg-secondary' : 'bg-background'}`}
+    >
+      {onPlay ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Play ${song.title} by ${song.artist}`}
+          accessibilityState={{ selected: current }}
+          onPress={onPlay}
+          className="min-h-12 flex-1 flex-row items-center gap-3 pr-3 active:opacity-70"
+        >
+          {content}
+        </Pressable>
+      ) : (
+        <View className="flex-1 flex-row items-center gap-3 pr-3">
+          {content}
+        </View>
+      )}
       {children}
     </View>
   );
 });
 
-function renderPreview(row: QueueRow) {
-  return row.kind === 'heading' ? null : (
-    <QueueTrack song={row.entry.song} highlighted />
-  );
+function renderPreview(entry: QueueEntry) {
+  return <QueueTrack song={entry.song} />;
 }
 
-export function QueueScreen() {
-  const { entries, current, played, currentIndex, error } = usePlaybackQueue();
-  const { move, enqueue } = usePlaybackActions();
-  const firstUpcoming = Math.min(entries.length, Math.max(0, currentIndex + 1));
+export function QueueScreen({ onBack }: { onBack: () => void }) {
+  const { entries, currentIndex, error } = usePlaybackQueue();
+  const { move, enqueue, playEntry } = usePlaybackActions();
+  const firstUpcoming = currentIndex + 1;
   const upcomingCount = entries.length - firstUpcoming;
-  const rows = useMemo<QueueRow[]>(
-    () => [
-      ...(played.length
-        ? [{ kind: 'heading' as const, key: 'history', label: 'Played' }]
-        : []),
-      ...played.map((entry) => ({
-        kind: 'history' as const,
-        key: entry.key,
-        entry,
-      })),
-      { kind: 'heading', key: 'upcoming', label: 'Up Next' },
-      ...entries.slice(firstUpcoming).map((entry) => ({
-        kind: 'upcoming' as const,
-        key: entry.key,
-        entry,
-      })),
-    ],
-    [played, entries, firstUpcoming],
-  );
-  const upcomingStart = rows.length - upcomingCount;
   const target = useCallback(
     (from: number, over: number) =>
-      queueDropTarget(from, over, upcomingStart, rows.length),
-    [upcomingStart, rows.length],
+      queueDropTarget(from, over, firstUpcoming, entries.length),
+    [firstUpcoming, entries.length],
   );
   const reorder = useCallback(
     (from: number, to: number) => {
-      const source = rows[from];
-      if (!source || source.kind === 'heading') return;
-      if (source.kind === 'history') {
-        enqueue(source.entry.song, 'next');
+      const source = entries[from];
+      if (!source) return;
+      if (from < currentIndex) {
+        enqueue(source.song, 'next');
         return;
       }
-      const destination = rows[to];
-      if (destination?.kind === 'upcoming')
-        move(source.entry.key, destination.entry.key);
+      const destination = entries[to];
+      if (destination) move(source.key, destination.key);
     },
-    [enqueue, move, rows],
+    [currentIndex, enqueue, entries, move],
   );
   const moveWithinUpcoming = useCallback(
-    (from: number, to: number) => {
-      reorder(from + upcomingStart, to + upcomingStart);
-    },
-    [reorder, upcomingStart],
+    (from: number, to: number) =>
+      reorder(from + firstUpcoming, to + firstUpcoming),
+    [firstUpcoming, reorder],
   );
-
   const renderRow = useCallback(
-    ({ item: row, index, dragHandleRef }: SortableRow<QueueRow>) => {
-      if (row.kind === 'heading') {
-        return (
-          <View className="flex-1 justify-center border-y border-line bg-secondary px-5">
-            <Text variant="heading" accessibilityRole="header">
-              {row.label}
-            </Text>
-          </View>
-        );
-      }
-      const song = row.entry.song;
-      return (
-        <QueueTrack song={song}>
+    ({ item, index, dragHandleRef }: SortableRow<QueueEntry>) => (
+      <QueueTrack
+        song={item.song}
+        current={index === currentIndex}
+        onPlay={() => playEntry(item.key)}
+      >
+        {index !== currentIndex && (
           <DragHandle
-            title={song.title}
+            title={item.song.title}
             dragHandleRef={dragHandleRef}
-            index={index - upcomingStart}
+            index={index - firstUpcoming}
             count={upcomingCount}
             move={moveWithinUpcoming}
             onPlayNext={
-              row.kind === 'history' ? () => enqueue(song, 'next') : undefined
+              index < currentIndex
+                ? () => enqueue(item.song, 'next')
+                : undefined
             }
           />
-        </QueueTrack>
-      );
-    },
-    [enqueue, moveWithinUpcoming, upcomingCount, upcomingStart],
+        )}
+      </QueueTrack>
+    ),
+    [
+      currentIndex,
+      enqueue,
+      firstUpcoming,
+      moveWithinUpcoming,
+      playEntry,
+      upcomingCount,
+    ],
   );
 
   return (
     <Screen>
+      <View className="flex-row items-center gap-2 px-2">
+        <IconButton
+          icon={ChevronLeft}
+          tint={colors.foreground}
+          label="Back to player"
+          onPress={onBack}
+        />
+        <Text accessibilityRole="header" variant="heading" className="flex-1">
+          Queue
+        </Text>
+      </View>
       {error && <Notice title="Playback issue" message={error} />}
-      {current && (
-        <View className="pb-2">
-          <Text variant="caption" className="px-5 pb-1 font-semibold">
-            Now playing
-          </Text>
-          <QueueTrack song={current} highlighted />
-        </View>
-      )}
       <SortableList
-        data={rows}
+        data={entries}
         keyExtractor={keyForRow}
         rowHeight={rowHeight}
-        ListFooterComponent={upcomingCount === 0 ? emptyUpcoming : undefined}
+        ListEmptyComponent={emptyQueue}
         renderItem={renderRow}
         renderPreview={renderPreview}
         getDropTarget={target}

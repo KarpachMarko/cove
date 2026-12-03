@@ -7,8 +7,9 @@ export function queueDropTarget(
   upcomingStart: number,
   rowCount: number,
 ): DropTarget | undefined {
+  if (from === upcomingStart - 1) return;
   if (from < upcomingStart) {
-    return over >= upcomingStart - 1
+    return over >= upcomingStart
       ? { index: upcomingStart, line: upcomingStart }
       : undefined;
   }

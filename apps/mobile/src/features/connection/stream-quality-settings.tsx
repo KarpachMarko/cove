@@ -1,10 +1,11 @@
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useForm } from '@tanstack/react-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { streamQualitySchema } from '@cove/core';
 import type { StreamQuality } from '@cove/core';
-import { Button } from '../../components/ui/button';
+import { Circle, CircleDot } from 'lucide-react-native';
+import { colors } from '../../theme/tokens';
 import { Text } from '../../components/ui/text';
 import { streamQualityStorage } from '../../platform/credentials';
 
@@ -53,21 +54,35 @@ export function StreamQualitySettings() {
       </Text>
       <form.Field name="quality">
         {(field) => (
-          <View className="flex-row flex-wrap gap-2">
-            {options.map(({ value, label }) => (
-              <Button
-                key={value}
-                variant={current.data === value ? 'primary' : 'secondary'}
-                accessibilityState={{ selected: current.data === value }}
-                disabled={current.isPending || save.isPending}
-                onPress={() => {
-                  field.handleChange(value);
-                  void form.handleSubmit();
-                }}
-              >
-                {label}
-              </Button>
-            ))}
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Streaming quality"
+            className="overflow-hidden rounded-xl border border-line bg-surface"
+          >
+            {options.map(({ value, label }, index) => {
+              const selected = current.data === value;
+              const disabled = current.isPending || save.isPending;
+              const Icon = selected ? CircleDot : Circle;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected, disabled }}
+                  disabled={disabled}
+                  onPress={() => {
+                    field.handleChange(value);
+                    void form.handleSubmit();
+                  }}
+                  className={`min-h-12 flex-row items-center gap-3 px-4 py-3 active:bg-secondary ${index > 0 ? 'border-t border-line' : ''}`}
+                >
+                  <Icon
+                    color={selected ? colors.primary : colors.muted}
+                    size={21}
+                  />
+                  <Text>{label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         )}
       </form.Field>

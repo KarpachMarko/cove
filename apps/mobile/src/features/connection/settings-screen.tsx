@@ -15,30 +15,37 @@ export function SettingsScreen() {
       <FormScrollView>
         <PageHeading title="Settings" />
         <View className="gap-5 px-5 pb-8">
-          <StreamQualitySettings />
-          <Text variant="heading">Navidrome</Text>
-          <Text>{session?.navidrome.url}</Text>
-          <Text variant="caption">
-            Connected as {session?.navidrome.username}
-          </Text>
-          <ZenSyncConnectionForm />
-          <Text variant="caption">
-            To change your Navidrome server or account, disconnect and
-            reconnect. Disconnecting stops playback and clears cached library
-            data and credentials on this device.
-          </Text>
-          <Button
-            variant="secondary"
-            loading={reset.isPending}
-            onPress={() => reset.mutate()}
-          >
-            Disconnect and change connections
-          </Button>
-          {reset.error && (
-            <Text accessibilityRole="alert" className="text-primary">
-              {reset.error.message}
+          <View className="gap-4 rounded-2xl border border-line bg-surface p-4">
+            <StreamQualitySettings />
+          </View>
+          <View className="gap-3 rounded-2xl border border-line bg-surface p-4">
+            <Text variant="heading" accessibilityRole="header">
+              Navidrome
             </Text>
-          )}
+            <Text>{session?.navidrome.url}</Text>
+            <Text variant="caption">
+              Connected as {session?.navidrome.username}
+            </Text>
+            <Text variant="caption">
+              Disconnect to change servers or accounts. This stops playback and
+              clears cached library data and saved credentials on this device.
+            </Text>
+            <Button
+              variant="secondary"
+              loading={reset.isPending}
+              onPress={() => reset.mutate()}
+            >
+              Disconnect account
+            </Button>
+            {reset.error && (
+              <Text accessibilityRole="alert" className="text-primary">
+                {reset.error.message}
+              </Text>
+            )}
+          </View>
+          <View className="rounded-2xl border border-line bg-surface p-4">
+            <ZenSyncConnectionForm />
+          </View>
         </View>
       </FormScrollView>
     </Screen>

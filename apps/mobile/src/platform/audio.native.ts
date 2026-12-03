@@ -22,7 +22,9 @@ function audioStatus(status: AudioPlaylistStatus): AudioStatus {
     playing: status.playing,
     buffering: status.isBuffering,
     loaded: status.isLoaded,
-    failed: 'error' in status && Boolean(status.error),
+    failed:
+      ('hasError' in status && status.hasError === true) ||
+      ('error' in status && Boolean(status.error)),
     finished:
       status.didJustFinish ||
       (!status.playing &&
@@ -115,6 +117,9 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
       },
       pause() {
         active.current?.playlist.pause();
+      },
+      skipTo(index) {
+        active.current?.playlist.skipTo(index);
       },
       next() {
         active.current?.playlist.next();

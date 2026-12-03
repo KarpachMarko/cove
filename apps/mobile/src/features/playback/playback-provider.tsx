@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,7 +9,7 @@ import {
   useState,
 } from 'react';
 import type { PropsWithChildren } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { insertQueue, moveUpcoming, shuffled } from '@cove/core';
 import type {
@@ -21,6 +22,9 @@ import type {
 import { useAudioEngine } from '../../platform/audio';
 import type { AudioStatus, AudioTrack } from '../../platform/audio.types';
 import { useServices } from '../../app/session';
+import { playbackStorage } from '../../platform/playback-storage';
+import { playbackScope } from './checkpoint-scope';
+import type { PlaybackCheckpoint } from './playback-checkpoint';
 import { usePlaybackReporting } from './use-playback-reporting';
 import { useStreamQuality } from '../connection/stream-quality-settings';
 
@@ -37,7 +41,6 @@ type PlaybackQueue = {
   entries: readonly QueueEntry[];
   current?: QueueSong;
   currentIndex: number;
-  played: readonly QueueEntry[];
   error?: string;
 };
 type PlaybackSummary = {
@@ -46,6 +49,7 @@ type PlaybackSummary = {
   message?: string;
 };
 type PlaybackActions = {
+  restore: (checkpoint: PlaybackCheckpoint) => void;
   artwork: (song: QueueSong, size?: number) => string | undefined;
   playProvider: (track: ProviderTrack) => void;
   play: (
@@ -54,6 +58,7 @@ type PlaybackActions = {
     shuffle?: boolean,
     extend?: ExtendQueue,
   ) => void;
+  playEntry: (key: string) => void;
   enqueue: (song: Song, position: 'next' | 'last') => void;
   move: (fromKey: string, toKey: string) => void;
   toggle: () => void;
@@ -67,7 +72,13 @@ const PlaybackSummaryContext = createContext<PlaybackSummary | null>(null);
 const PlaybackBusyContext = createContext(false);
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
 export function PlaybackProvider({ children }: PropsWithChildren) {
-  const { library, providers } = useServices();
+  const { library, providers, providerKey } = useServices();
+  const scope = playbackScope(library.connection);
+  const [resume, setResume] = useState<{ index: number; seconds: number }>();
+  const pendingResume = useRef<typeof resume>(undefined);
+  const resumePlay = useRef(false);
+  const restoringSeek = useRef<typeof resume>(undefined);
+  const queueProviderKey = useRef(providerKey);
   const { engine, status } = useAudioEngine();
   const { data: streamQuality = 'server' } = useStreamQuality();
   const queueQuality = useRef<StreamQuality>(streamQuality);
@@ -81,44 +92,23 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   // The native playlist projects entries [start, end) from the logical queue.
   const window = useRef({ start: 0, end: 0 });
   const sequence = useRef(0);
+  const selection = useRef(0);
   const request = useRef<AbortController | null>(null);
   const refill = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Play-last items follow the rest of a library that is still being paged in.
   const deferredTail = useRef(0);
   const filling = useRef(false);
-  const currentIndex =
+  const nativeIndex =
     entries.length && status.currentIndex >= 0
       ? offset + status.currentIndex
       : -1;
+  const currentIndex = resume?.index ?? nativeIndex;
   const currentEntry = entries[currentIndex];
   const current = currentEntry?.song;
   usePlaybackReporting(
     library,
     current?.providerPlayback ? undefined : currentEntry,
     status,
-  );
-  const [listened, setListened] = useState<
-    readonly (QueueEntry & { occurrenceKey: string })[]
-  >([]);
-  const lastListenedKey = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!currentEntry || !status.playing || !status.loaded || status.buffering)
-      return;
-    if (currentEntry.key === lastListenedKey.current) return;
-    lastListenedKey.current = currentEntry.key;
-    const visit = {
-      ...currentEntry,
-      occurrenceKey: currentEntry.key,
-      key: Crypto.randomUUID(),
-    };
-    setListened((history) => [...history, visit]);
-  }, [currentEntry, status.playing, status.loaded, status.buffering]);
-  const played = useMemo(
-    () =>
-      currentEntry?.key === listened.at(-1)?.occurrenceKey && listened.length
-        ? listened.slice(0, -1)
-        : listened,
-    [currentEntry?.key, listened],
   );
   const latest = useRef({ status, current });
   useLayoutEffect(() => {
@@ -154,7 +144,45 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       setError('System playback controls are unavailable.');
     }
   }, [current, engine, library]);
+  useEffect(() => {
+    if (
+      !resume ||
+      restoringSeek.current === resume ||
+      nativeIndex !== resume.index ||
+      !status.loaded ||
+      status.buffering
+    )
+      return;
+    restoringSeek.current = resume;
+    const seconds = Math.min(resume.seconds, status.duration || resume.seconds);
+    void engine
+      .seek(seconds)
+      .then(() => {
+        if (!active.current || pendingResume.current !== resume) return;
+        pendingResume.current = undefined;
+        setResume(undefined);
+        if (resumePlay.current) engine.play();
+      })
+      .catch(() => {
+        if (!active.current || pendingResume.current !== resume) return;
+        pendingResume.current = undefined;
+        setResume(undefined);
+        setError('Could not restore the saved playback position.');
+      });
+  }, [
+    engine,
+    nativeIndex,
+    resume,
+    status.buffering,
+    status.duration,
+    status.loaded,
+  ]);
   const actions = useMemo<PlaybackActions>(() => {
+    function clearResume() {
+      pendingResume.current = undefined;
+      resumePlay.current = false;
+      setResume(undefined);
+    }
     function artwork(song: QueueSong, size?: number) {
       return song.providerPlayback
         ? song.providerPlayback.track.artwork
@@ -276,6 +304,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           filling.current = Boolean(extend);
           deferredTail.current = 0;
           queueQuality.current = streamQuality;
+          queueProviderKey.current = providerKey;
+          clearResume();
           update(ordered.map(entry));
           loadAround(index, true);
           setBusy(false);
@@ -308,6 +338,44 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       });
     }
     return {
+      restore(checkpoint) {
+        if (!active.current || request.current || entriesRef.current.length)
+          return;
+        const songs = checkpoint.songs;
+        if (
+          checkpoint.providerKey !== providerKey &&
+          songs.some((song) => song.providerPlayback)
+        )
+          return;
+        run(async () => {
+          await engine.prepare();
+          if (!active.current || request.current || entriesRef.current.length)
+            return;
+          const restored = songs.map((song) =>
+            entry(
+              song.providerPlayback
+                ? {
+                    ...song,
+                    providerPlayback: {
+                      ...song.providerPlayback,
+                      sessionId: Crypto.randomUUID(),
+                    },
+                  }
+                : song,
+            ),
+          );
+          const point =
+            checkpoint.seconds > 0
+              ? { index: checkpoint.index, seconds: checkpoint.seconds }
+              : undefined;
+          pendingResume.current = point;
+          setResume(point);
+          queueQuality.current = streamQuality;
+          queueProviderKey.current = checkpoint.providerKey;
+          update(restored);
+          loadAround(checkpoint.index, false);
+        });
+      },
       artwork,
       playProvider(track) {
         play([
@@ -322,6 +390,34 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         ]);
       },
       play,
+      playEntry(key) {
+        const selected = ++selection.current;
+        const queueRequest = request.current;
+        run(async () => {
+          await engine.prepare();
+          if (
+            !active.current ||
+            selection.current !== selected ||
+            request.current !== queueRequest
+          )
+            return;
+          const index = entriesRef.current.findIndex(
+            (entry) => entry.key === key,
+          );
+          const queued = entriesRef.current[index];
+          if (!queued) return;
+          clearResume();
+          if (index >= window.current.start && index < window.current.end) {
+            engine.skipTo(index - window.current.start);
+            engine.metadata(metadata(queued.song));
+            engine.play();
+          } else {
+            // An explicit jump into the pending tail keeps the visible queue order.
+            if (index >= nativeTarget()) deferredTail.current = 0;
+            loadAround(index, true);
+          }
+        });
+      },
       enqueue(song, position) {
         run(() => {
           const queue = {
@@ -390,6 +486,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         run(async () => {
           await engine.prepare();
           if (!active.current) return;
+          if (pendingResume.current) {
+            resumePlay.current = !resumePlay.current;
+            if (latest.current.status.failed)
+              loadAround(pendingResume.current.index, false);
+            return;
+          }
           const { status, current } = latest.current;
           if (status.playing) engine.pause();
           else {
@@ -400,13 +502,17 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       },
       next() {
         run(() => {
+          clearResume();
           fillNative();
           engine.next();
         });
       },
       previous() {
         run(() => {
-          if (latest.current.status.currentTime > 3) return engine.seek(0);
+          const position =
+            pendingResume.current?.seconds ?? latest.current.status.currentTime;
+          clearResume();
+          if (position > 3) return engine.seek(0);
           const index = currentLogicalIndex();
           if (index > 0 && index === window.current.start)
             loadAround(index - 1, latest.current.status.playing);
@@ -414,14 +520,99 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         });
       },
       seek(seconds) {
-        run(() =>
-          engine.seek(
+        run(() => {
+          clearResume();
+          return engine.seek(
             Math.max(0, Math.min(seconds, latest.current.status.duration)),
-          ),
-        );
+          );
+        });
       },
     };
-  }, [engine, library, providers, streamQuality]);
+  }, [engine, library, providerKey, providers, streamQuality]);
+
+  const { restore } = actions;
+  useEffect(() => {
+    let cancelled = false;
+    void playbackStorage.load(scope).then((checkpoint) => {
+      if (!cancelled && checkpoint) restore(checkpoint);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [restore, scope]);
+
+  const position = resume?.seconds ?? status.currentTime;
+  const checkpoint = useRef({
+    entries,
+    currentIndex,
+    position,
+    playing: status.playing,
+  });
+  const lastSaved = useRef<
+    | {
+        entries: typeof entries;
+        index: number;
+        position: number;
+        playing: boolean;
+        at: number;
+      }
+    | undefined
+  >(undefined);
+  const saveCheckpoint = useCallback(
+    (flush = false) => {
+      const {
+        entries,
+        currentIndex: index,
+        position,
+        playing,
+      } = checkpoint.current;
+      if (!entries[index] || !Number.isFinite(position) || position < 0) return;
+      const last = lastSaved.current;
+      const now = Date.now();
+      const changedQueue =
+        !last || last.entries !== entries || last.index !== index;
+      if (
+        !changedQueue &&
+        last.position === position &&
+        last.playing === playing
+      )
+        return;
+      if (
+        !flush &&
+        !changedQueue &&
+        last.playing === playing &&
+        now - last.at < 5000
+      )
+        return;
+      lastSaved.current = { entries, index, position, playing, at: now };
+      playbackStorage.save(scope, {
+        version: 1,
+        providerKey: queueProviderKey.current,
+        songs: entries.map(({ song }) => song),
+        index,
+        seconds: position,
+      });
+    },
+    [scope],
+  );
+
+  useLayoutEffect(() => {
+    checkpoint.current = {
+      entries,
+      currentIndex,
+      position,
+      playing: status.playing,
+    };
+  }, [currentIndex, entries, position, status.playing]);
+  useEffect(() => {
+    saveCheckpoint();
+  }, [currentIndex, entries, position, saveCheckpoint, status.playing]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') saveCheckpoint(true);
+    });
+    return () => subscription.remove();
+  }, [saveCheckpoint]);
   const queueError =
     error ??
     (status.failed
@@ -430,12 +621,17 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         : 'Could not play this track. Check your Navidrome connection.'
       : undefined);
   const queue = useMemo(
-    () => ({ entries, current, currentIndex, played, error: queueError }),
-    [entries, current, currentIndex, played, queueError],
+    () => ({ entries, current, currentIndex, error: queueError }),
+    [entries, current, currentIndex, queueError],
   );
   const logicalStatus = useMemo(
-    () => ({ ...status, currentIndex }),
-    [status, currentIndex],
+    () => ({
+      ...status,
+      currentIndex,
+      currentTime: position,
+      duration: status.duration || current?.duration || 0,
+    }),
+    [status, currentIndex, position, current?.duration],
   );
   const summary = useMemo(
     () => ({
