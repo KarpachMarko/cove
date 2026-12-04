@@ -293,6 +293,83 @@ describe('offline media lifecycle', () => {
     expect(state.fetch).not.toHaveBeenCalled();
     expect(media.transfers('account')[0]?.state).toBe('failed');
   });
+  it('runs three downloads together and skips a cancelled queued song', async () => {
+    const release = new Map<string, () => void>();
+    state.fetch.mockImplementation(
+      (url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise<Response>((resolve, reject) => {
+          release.set(url, () => resolve(new Response(audio.slice())));
+          signal.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true,
+          });
+        }),
+    );
+    const media = await store();
+    const tracks = Array.from({ length: 5 }, (_, index) => ({
+      ...song,
+      id: String(index),
+    }));
+    const work = tracks.map((track) =>
+      media.download(
+        'account',
+        track,
+        'original',
+        `https://server/${track.id}`,
+      ),
+    );
+
+    try {
+      await vi.waitFor(() => expect(release.size).toBe(3));
+      expect(media.transfers('account').map(({ state }) => state)).toEqual([
+        'downloading',
+        'downloading',
+        'downloading',
+        'queued',
+        'queued',
+      ]);
+      media.cancel('account', '3');
+      await work[3];
+      expect(release.size).toBe(3);
+      expect(media.transfer('account', '3')).toBeUndefined();
+
+      release.get('https://server/1')!();
+      await vi.waitFor(() =>
+        expect(release.has('https://server/4')).toBe(true),
+      );
+      expect(release.has('https://server/3')).toBe(false);
+      for (const complete of release.values()) complete();
+      await Promise.all(work);
+      expect(
+        (await media.list('account')).map(({ song }) => song.id).sort(),
+      ).toEqual(['0', '1', '2', '4']);
+      expect(state.db!.prepare('SELECT * FROM attempts').all()).toEqual([]);
+    } finally {
+      for (const track of tracks) media.cancel('account', track.id);
+      await Promise.all(work);
+    }
+  });
+
+  it('waits for a cancelled write before retrying the same song', async () => {
+    state.fetch.mockImplementationOnce(
+      (_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise<Response>((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true,
+          });
+        }),
+    );
+    respond();
+    const media = await store();
+    const first = media.download('account', song, 'original', 'https://server');
+    await vi.waitFor(() => expect(state.fetch).toHaveBeenCalledOnce());
+    media.cancel('account', song.id);
+    const retry = media.download('account', song, 'high', 'https://server');
+    await Promise.all([first, retry]);
+    expect(media.localCopy('account', song.id)?.copy.quality).toBe('high');
+    expect(media.transfers('account')).toEqual([]);
+    expect(state.db!.prepare('SELECT * FROM attempts').all()).toEqual([]);
+  });
+
   it('cancels a queued download and clears account files without touching another account', async () => {
     respond();
     const media = await store();

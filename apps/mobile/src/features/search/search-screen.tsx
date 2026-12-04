@@ -1,6 +1,11 @@
+import {
+  fetchMore,
+  PaginationFooter,
+} from '../../components/ui/pagination-footer';
 import { useSongActions } from '../playback/song-actions';
 import { useMediaLinks } from '../library/media-links';
 import { useCallback, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -20,12 +25,12 @@ import type {
   Artist,
   ProviderAlbum,
   ProviderArtist,
+  ProviderName,
   ProviderTrack,
   Song,
 } from '@cove/core';
 import type { RootStackParams } from '../../app/navigation-types';
 import { useServices } from '../../app/session';
-import { Button } from '../../components/ui/button';
 import { Search, X } from 'lucide-react-native';
 import { colors } from '../../theme/tokens';
 import { fieldError } from '../../components/ui/input';
@@ -37,13 +42,15 @@ import { usePlaybackActions } from '../playback/playback-provider';
 import { ProviderRow } from './provider-row';
 import { providerLabels } from './provider-labels';
 import { rankSearchResults } from './search-ranking';
-type Row =
+export type RecordingResult =
   | { kind: 'song'; data: Song }
+  | { kind: 'provider'; data: ProviderTrack; match?: Song };
+type Row =
+  | RecordingResult
   | { kind: 'album'; data: Album }
   | { kind: 'artist'; data: Artist }
-  | { kind: 'provider'; data: ProviderTrack; match?: Song }
   | { kind: 'provider-album'; data: ProviderAlbum }
-  | { kind: 'provider-artist'; data: ProviderArtist; source: string };
+  | { kind: 'provider-artist'; data: ProviderArtist; source: ProviderName };
 function rowKey(row: Row) {
   return `${row.kind}:${'target' in row.data ? row.data.target : row.data.id}`;
 }
@@ -62,18 +69,35 @@ const schema = z.object({
     .min(1, 'Enter a song, artist, or album.')
     .max(500, 'Keep your search under 500 characters.'),
 });
+type RecordingSearch = {
+  source: Song;
+  renderResult: (result: RecordingResult) => ReactNode;
+  footer: ReactNode;
+};
+
 export function SearchScreen() {
+  return <CatalogSearch />;
+}
+
+export function CatalogSearch({
+  recordingSearch,
+}: {
+  recordingSearch?: RecordingSearch;
+}) {
   const links = useMediaLinks();
   const openActions = useSongActions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const { library, providers, providerKey } = useServices();
   const playback = usePlaybackActions();
-  const [query, setQuery] = useState('');
+  const initialQuery = recordingSearch?.source.title.trim().slice(0, 500) ?? '';
+  const originalSong = recordingSearch?.source;
+  const sourceId = originalSong?.id;
+  const [query, setQuery] = useState(initialQuery);
   const [touchedRows, setTouchedRows] = useState<Row[]>();
   const [scope, setScope] = useState<SearchScope>('all');
   const form = useForm({
-    defaultValues: { query: '' },
+    defaultValues: { query: initialQuery },
     validators: { onSubmit: schema },
     onSubmit: ({ value }) => {
       Keyboard.dismiss();
@@ -123,7 +147,7 @@ export function SearchScreen() {
   );
   type Catalog = typeof deezer.data;
   const providerRows = useMemo(() => {
-    function mapCatalog(catalog: Catalog, source: string): Row[] {
+    function mapCatalog(catalog: Catalog, source: ProviderName): Row[] {
       return [
         ...(catalog?.artists ?? []).map((data) => ({
           kind: 'provider-artist' as const,
@@ -136,18 +160,18 @@ export function SearchScreen() {
         })),
         ...(catalog?.tracks ?? []).flatMap((data): Row[] => {
           const match = libraryMatch(data, songs);
-          return scope === 'providers' || !match
+          return sourceId !== undefined || scope === 'providers' || !match
             ? [{ kind: 'provider', data, match }]
             : [];
         }),
       ];
     }
     return [
-      ...mapCatalog(deezer.data, providerLabels.deezer),
-      ...mapCatalog(lossless.data, providerLabels.lossless),
-      ...mapCatalog(hitmo.data, providerLabels.hitmo),
+      ...mapCatalog(deezer.data, 'deezer'),
+      ...mapCatalog(lossless.data, 'lossless'),
+      ...mapCatalog(hitmo.data, 'hitmo'),
     ];
-  }, [deezer.data, lossless.data, hitmo.data, scope, songs]);
+  }, [deezer.data, lossless.data, hitmo.data, scope, songs, sourceId]);
   const rankedRows = useMemo(() => {
     const seen = new Set<string>();
     return rankSearchResults(
@@ -156,14 +180,36 @@ export function SearchScreen() {
         ...(scope === 'providers' ? [] : libraryRows),
         ...(scope === 'library' ? [] : providerRows),
       ].filter((row) => {
+        if (sourceId !== undefined) {
+          if (
+            row.kind === 'song'
+              ? row.data.id === sourceId
+              : row.kind !== 'provider' || row.data.readable === false
+          )
+            return false;
+        }
         const key = rowKey(row);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       }),
       ({ data }) => ('title' in data ? data : { ...data, title: data.name }),
+      {
+        recording: originalSong,
+        sourceFor: (row) => {
+          switch (row.kind) {
+            case 'provider':
+            case 'provider-album':
+              return row.data.provider;
+            case 'provider-artist':
+              return row.source;
+            default:
+              return 'library';
+          }
+        },
+      },
     );
-  }, [query, scope, libraryRows, providerRows]);
+  }, [query, scope, libraryRows, providerRows, sourceId, originalSong]);
   const rows = touchedRows ?? rankedRows;
   const rankedSongs = useMemo(
     () => rows.flatMap((row) => (row.kind === 'song' ? [row.data] : [])),
@@ -198,14 +244,23 @@ export function SearchScreen() {
         windowSize={9}
         keyExtractor={rowKey}
         keyboardShouldPersistTaps="always"
+        onEndReached={() => fetchMore(showLibrary ? local : undefined)}
+        onEndReachedThreshold={0.25}
         onTouchStart={() =>
+          !recordingSearch &&
           setTouchedRows((previous) => previous ?? rankedRows)
         }
         onTouchEnd={() => setTouchedRows(undefined)}
         onTouchCancel={() => setTouchedRows(undefined)}
         ListHeaderComponent={
           <>
-            <PageHeading title="Search" />
+            <PageHeading
+              title={recordingSearch ? 'Replace song' : 'Search'}
+              subtitle={
+                recordingSearch &&
+                `${recordingSearch.source.title} · ${recordingSearch.source.artist}`
+              }
+            />
             <View className="gap-3 px-5 pb-3">
               <form.Field name="query">
                 {(field) => (
@@ -242,7 +297,7 @@ export function SearchScreen() {
                           accessibilityLabel="Clear search"
                           className="min-h-12 min-w-10 items-center justify-center"
                           onPress={() => {
-                            form.reset();
+                            form.reset({ query: '' });
                             setQuery('');
                           }}
                         >
@@ -308,6 +363,11 @@ export function SearchScreen() {
           !loading && hasResults ? <Notice title="No matches" /> : undefined
         }
         renderItem={({ item }) => {
+          if (
+            recordingSearch &&
+            (item.kind === 'song' || item.kind === 'provider')
+          )
+            return recordingSearch.renderResult(item);
           switch (item.kind) {
             case 'song':
               return (
@@ -353,7 +413,7 @@ export function SearchScreen() {
               return (
                 <EntityRow
                   title={item.data.name}
-                  subtitle={`Artist · ${item.source}`}
+                  subtitle={`Artist · ${providerLabels[item.source]}`}
                   artwork={item.data.artwork}
                   onPress={() =>
                     navigation.navigate('ProviderArtist', { artist: item.data })
@@ -389,12 +449,15 @@ export function SearchScreen() {
                 message="Add a server and API key in Connections."
               />
             )}
-            {query && scope === 'providers' && local.isError && (
-              <Notice
-                title="Library matching is unavailable"
-                message="Provider results are shown, but Cove cannot check them against your library right now."
-              />
-            )}
+            {!recordingSearch &&
+              query &&
+              scope === 'providers' &&
+              local.isError && (
+                <Notice
+                  title="Library matching is unavailable"
+                  message="Provider results are shown, but Cove cannot check them against your library right now."
+                />
+              )}
             {sources.map(({ name, result }) =>
               result.error &&
               !(
@@ -422,28 +485,14 @@ export function SearchScreen() {
                   <Text variant="caption">{message}</Text>
                 </View>
               ))}
-            {showLibrary && local.hasNextPage && (
-              <View>
-                {local.isFetchNextPageError && (
-                  <Notice
-                    title="Could not load more library matches"
-                    message={local.error.message}
-                  />
-                )}
-                <Button
-                  variant="ghost"
-                  loading={local.isFetchingNextPage}
-                  onPress={() => {
-                    void local.fetchNextPage();
-                  }}
-                >
-                  Load more library matches
-                </Button>
-              </View>
-            )}
+            <PaginationFooter
+              page={showLibrary ? local : undefined}
+              errorTitle="Could not load more library matches"
+            />
           </>
         }
       />
+      {recordingSearch?.footer}
     </Screen>
   );
 }

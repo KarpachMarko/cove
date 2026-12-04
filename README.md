@@ -19,6 +19,8 @@ For the installed Linux toolchain, USB pairing, and physical-device commands, se
 
 In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, and `requests:create` for library requests. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
 
+**Replace song** uses ZenSync’s audio replacement job. Open a library song’s action drawer, play a candidate from your library or a provider, then tap **Replace**. The latest candidate you played is selected. This requires an updated ZenSync server connected to the same Navidrome library and a ZenSync administrator API key with `song-replacement:write`.
+
 ## Offline listening
 
 Use a library song’s three-dot menu → **Download**, then open **Library → Downloaded** to play or shuffle saved songs without a connection. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Keep Cove open while downloading; interrupted transfers can be retried after restart. Disconnecting removes that account’s downloads.

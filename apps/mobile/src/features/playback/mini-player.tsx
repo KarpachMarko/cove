@@ -7,17 +7,28 @@ import {
   usePlaybackQueue,
   usePlaybackSummary,
 } from './playback-provider';
-import { MiniPlayerGesture, useOpenPlayer } from './player-overlay';
+import {
+  MiniPlayerGesture,
+  useOpenPlayer,
+  usePlayerPreview,
+} from './player-overlay';
 import { Artwork } from '../../components/ui/artwork';
 import { IconButton } from '../../components/ui/button';
 import { colors } from '../../theme/tokens';
 import { Text } from '../../components/ui/text';
 export function MiniPlayer() {
   const open = useOpenPlayer();
-  const { current, currentIndex, entries, error } = usePlaybackQueue();
-  const { playing, buffering, message, repeat } = usePlaybackSummary();
-  const { toggle, next, artwork } = usePlaybackActions();
+  const { preview } = usePlayerPreview();
+  const queue = usePlaybackQueue();
+  const summary = usePlaybackSummary();
+  const playback = usePlaybackActions();
   const busy = usePlaybackBusy();
+  const current = preview?.song ?? queue.current;
+  const error = preview ? preview.error : queue.error;
+  const playing = preview ? preview.status.playing : summary.playing;
+  const loading = preview
+    ? preview.loading
+    : busy || (summary.buffering && !error);
   if (!current)
     return error || busy ? (
       <View className="mx-3 mb-2 min-h-14 flex-row items-center justify-center rounded-2xl bg-secondary px-3">
@@ -34,20 +45,25 @@ export function MiniPlayer() {
       </View>
     ) : null;
   return (
-    <MiniPlayerGesture>
+    <MiniPlayerGesture preview={Boolean(preview)}>
       <Pressable
         onPress={() => open()}
         accessibilityRole="button"
         accessibilityLabel={`Open now playing: ${current.title}`}
         className="min-h-12 flex-1 flex-row items-center gap-3"
       >
-        <Artwork uri={artwork(current, 160)} />
+        <Artwork uri={playback.artwork(current, 160)} />
         <View className="flex-1">
           <Text variant="label" numberOfLines={1}>
             {current.title}
           </Text>
           <Text variant="caption" numberOfLines={1}>
-            {error ?? message ?? current.artist}
+            {error ??
+              (preview && loading
+                ? 'Loading track…'
+                : preview
+                  ? current.artist
+                  : (summary.message ?? current.artist))}
           </Text>
         </View>
       </Pressable>
@@ -55,22 +71,30 @@ export function MiniPlayer() {
         tint={colors.foreground}
         icon={playing ? Pause : Play}
         label={playing ? 'Pause' : 'Play'}
-        loading={busy || (buffering && !error)}
-        onPress={toggle}
+        loading={loading}
+        disabled={loading && Boolean(preview)}
+        onPress={preview?.toggle ?? playback.toggle}
       />
-      <IconButton
-        tint={colors.foreground}
-        icon={SkipForward}
-        label="Next track"
-        disabled={repeat !== 'all' && currentIndex >= entries.length - 1}
-        onPress={next}
-      />
-      <IconButton
-        tint={colors.foreground}
-        icon={ListMusic}
-        label="Show queue"
-        onPress={() => open('queue')}
-      />
+      {!preview && (
+        <>
+          <IconButton
+            tint={colors.foreground}
+            icon={SkipForward}
+            label="Next track"
+            disabled={
+              summary.repeat !== 'all' &&
+              queue.currentIndex >= queue.entries.length - 1
+            }
+            onPress={playback.next}
+          />
+          <IconButton
+            tint={colors.foreground}
+            icon={ListMusic}
+            label="Show queue"
+            onPress={() => open('queue')}
+          />
+        </>
+      )}
     </MiniPlayerGesture>
   );
 }

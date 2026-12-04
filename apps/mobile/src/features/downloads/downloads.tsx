@@ -59,24 +59,33 @@ export function useDownloads() {
       keepExisting?: boolean;
     }) => {
       const selected = quality.data ?? (await offlineStore.quality());
-      for (const song of songs) {
-        if (signal?.aborted) break;
-        if (keepExisting && offlineStore.localCopy(account, song.id)) continue;
-        await offlineStore.download(
-          account,
-          song,
-          selected,
-          library.stream(song.id, selected),
-          {
-            signal,
-            keepExisting,
-            watchNetwork: (block) => watchDownloadNetwork(account, block),
-          },
+      if (signal?.aborted) return;
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      try {
+        await Promise.all(
+          songs.map(async (song) => {
+            if (keepExisting && offlineStore.localCopy(account, song.id))
+              return;
+            await offlineStore.download(
+              account,
+              song,
+              selected,
+              library.stream(song.id, selected),
+              {
+                signal: controller.signal,
+                keepExisting,
+                watchNetwork: (block) => watchDownloadNetwork(account, block),
+              },
+            );
+            // Stop remaining transfers when the entire batch is blocked.
+            const transfer = offlineStore.transfer(account, song.id);
+            if (transfer?.blockedByNetwork || transfer?.lowSpace) abort();
+          }),
         );
-        // A disallowed connection applies to the whole batch. A subsequent sync
-        // or explicit retry can pick it back up after the network changes.
-        const transfer = offlineStore.transfer(account, song.id);
-        if (transfer?.blockedByNetwork || transfer?.lowSpace) break;
+      } finally {
+        signal?.removeEventListener('abort', abort);
       }
     },
     networkMode: 'always',

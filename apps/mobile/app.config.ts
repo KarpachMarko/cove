@@ -28,6 +28,7 @@ const config: ExpoConfig = {
     'expo-asset',
     'expo-sqlite',
     './plugins/with-offline-backup.ts',
+    './plugins/with-clear-navigation-bar.ts',
     'expo-secure-store',
     [
       'expo-audio',

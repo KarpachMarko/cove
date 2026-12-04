@@ -110,6 +110,13 @@ function providerArtist(artist: z.infer<typeof artistSchema>): ProviderArtist {
   };
 }
 
+const songReplacementSchema = z.object({
+  id: z.string(),
+  state: z.enum(['queued', 'running', 'completed', 'failed']),
+});
+export type ReplacementRecording =
+  { target: string } | { providerTarget: string };
+
 export class ZenSyncClient {
   constructor(
     private readonly connection: NonNullable<Session['zensync']>,
@@ -197,6 +204,38 @@ export class ZenSyncClient {
       uri: `${this.connection.url}/api/v2/providers/${track.provider}/stream?${params}`,
       headers: { Authorization: this.headers().Authorization },
     };
+  }
+  replaceSong(
+    songId: string,
+    recording: ReplacementRecording,
+    idempotencyKey: string,
+  ) {
+    return jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/v2/song-replacements`,
+      z.object({ id: z.string() }),
+      {
+        method: 'POST',
+        headers: {
+          ...this.headers(),
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          source: songId,
+          ...recording,
+          allowFormatChange: true,
+        }),
+      },
+    );
+  }
+  songReplacement(id: string, signal?: AbortSignal) {
+    return jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/v2/song-replacements/${encodeURIComponent(id)}`,
+      songReplacementSchema,
+      { headers: this.headers(), signal },
+    );
   }
   requestDeletion(songId: string, idempotencyKey: string) {
     return jsonRequest(

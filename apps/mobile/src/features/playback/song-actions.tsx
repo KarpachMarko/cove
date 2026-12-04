@@ -3,6 +3,7 @@ import type { PropsWithChildren } from 'react';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import {
+  AudioLines,
   Download,
   Trash2,
   ListEnd,
@@ -10,7 +11,7 @@ import {
   ListStart,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import type { Album, ProviderTrack, QueueSong } from '@cove/core';
+import type { Album, ProviderTrack, QueueSong, Song } from '@cove/core';
 import { useServices } from '../../app/session';
 import { ActionDrawer } from '../../components/ui/action-drawer';
 import { Pressable } from '../../components/ui/pressable';
@@ -77,9 +78,11 @@ function ProviderSongRequest({ track }: { track: ProviderTrack }) {
 function MediaActions({
   target,
   close,
+  onReplaceSong,
 }: {
   target: ActionTarget;
-  close: () => void;
+  close: (afterClose?: () => void) => void;
+  onReplaceSong: (song: Song) => void;
 }) {
   const [choosingPlaylist, setChoosingPlaylist] = useState(false);
   const [confirmDeletion, setConfirmDeletion] = useState(false);
@@ -208,6 +211,13 @@ function MediaActions({
               onPress={() => setChoosingPlaylist(true)}
             />
           )}
+          {song && !provider && providers && (
+            <Action
+              icon={AudioLines}
+              label="Replace song"
+              onPress={() => close(() => onReplaceSong(song))}
+            />
+          )}
           {!provider && providers && (
             <Action
               icon={Trash2}
@@ -223,7 +233,10 @@ function MediaActions({
   );
 }
 
-export function SongActionsProvider({ children }: PropsWithChildren) {
+export function SongActionsProvider({
+  children,
+  onReplaceSong,
+}: PropsWithChildren<{ onReplaceSong: (song: Song) => void }>) {
   const [target, setTarget] = useState<ActionTarget>();
   return (
     <Actions.Provider value={setTarget}>
@@ -233,7 +246,13 @@ export function SongActionsProvider({ children }: PropsWithChildren) {
           onClose={() => setTarget(undefined)}
           label={'album' in target ? 'album actions' : 'song actions'}
         >
-          {(close) => <MediaActions target={target} close={close} />}
+          {(close) => (
+            <MediaActions
+              target={target}
+              close={close}
+              onReplaceSong={onReplaceSong}
+            />
+          )}
         </ActionDrawer>
       )}
     </Actions.Provider>
