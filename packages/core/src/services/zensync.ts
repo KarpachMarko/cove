@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { providerNameSchema } from '../models';
 import type {
   ProviderAlbum,
   ProviderArtist,
@@ -11,15 +12,19 @@ import type { Fetch } from './http';
 
 const trackSchema = z
   .object({
-    provider: z.enum(['deezer', 'lossless']).optional(),
+    provider: providerNameSchema.optional(),
     source: z.string().optional(),
     readable: z.boolean().nullish(),
     id: z.number(),
     title: z.string(),
     title_version: z.string().optional(),
     duration: z.number(),
-    artist: z.object({ name: z.string() }),
-    album: z.object({ title: z.string(), cover_medium: z.string().optional() }),
+    artist: z.object({ name: z.string(), id: z.number().nullish() }),
+    album: z.object({
+      title: z.string(),
+      cover_medium: z.string().optional(),
+      id: z.number().nullish(),
+    }),
   })
   .refine(
     (track) => track.provider !== 'lossless' || Boolean(track.source),
@@ -32,13 +37,14 @@ const artistSchema = z.object({
 });
 const albumSchema = z.object({
   id: z.number().nullish(),
-  provider: z.enum(['deezer', 'lossless']).optional(),
+  provider: providerNameSchema.optional(),
   source: z.string().optional(),
   sourceId: z.string().optional(),
   title: z.string(),
   artist: z.object({ name: z.string() }),
   artwork: z.string().optional(),
   releaseDate: z.string().optional(),
+  releaseType: z.string().optional(),
 });
 const detailedSearchSchema = z.object({
   tracks: z
@@ -78,7 +84,7 @@ function providerAlbum(
 ): ProviderAlbum | undefined {
   const name = album.provider ?? provider;
   const id = album.sourceId ?? album.id;
-  if (!id || (name === 'lossless' && !album.source)) return;
+  if (!id || name === 'hitmo' || (name === 'lossless' && !album.source)) return;
   return {
     target:
       name === 'lossless'
@@ -89,6 +95,7 @@ function providerAlbum(
     artist: album.artist.name,
     artwork: album.artwork,
     releaseDate: album.releaseDate,
+    releaseType: album.releaseType,
   };
 }
 function providerArtist(artist: z.infer<typeof artistSchema>): ProviderArtist {
@@ -144,7 +151,7 @@ export class ZenSyncClient {
             target:
               source === 'lossless'
                 ? `lossless:track:${track.source}:${track.id}`
-                : `deezer:track:${track.id}`,
+                : `${source}:track:${track.id}`,
             provider: source,
             title:
               track.title_version &&
@@ -158,6 +165,14 @@ export class ZenSyncClient {
             duration: track.duration,
             readable: track.readable ?? undefined,
             artwork: track.album.cover_medium,
+            albumTarget:
+              source === 'deezer' && track.album.id
+                ? `deezer:album:${track.album.id}`
+                : undefined,
+            artistTarget:
+              source === 'deezer' && track.artist.id
+                ? `deezer:artist:${track.artist.id}`
+                : undefined,
           };
         })
         .filter((track) => {

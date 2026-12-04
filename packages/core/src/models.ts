@@ -19,6 +19,7 @@ export const albumSchema = z.object({
   artistId: z.string().optional(),
   coverArt: z.string().optional(),
   songCount: z.number().default(0),
+  releaseTypes: z.array(z.string()).nullish(),
 });
 export const artistSchema = z.object({
   id: z.string(),
@@ -42,7 +43,8 @@ export type PlaylistDetail = Playlist & { entry: Song[] };
 export type AlbumDetail = Album & { song: Song[] };
 export type ArtistDetail = Artist & { album: Album[] };
 export type LibrarySearch = { song: Song[]; album: Album[]; artist: Artist[] };
-export type ProviderName = 'deezer' | 'lossless';
+export const providerNameSchema = z.enum(['deezer', 'lossless', 'hitmo']);
+export type ProviderName = z.infer<typeof providerNameSchema>;
 export type ProviderTrack = {
   target: string;
   provider: ProviderName;
@@ -52,6 +54,8 @@ export type ProviderTrack = {
   duration: number;
   artwork?: string;
   readable?: boolean;
+  albumTarget?: string;
+  artistTarget?: string;
 };
 export type ProviderAlbum = {
   target: string;
@@ -60,6 +64,7 @@ export type ProviderAlbum = {
   artist: string;
   artwork?: string;
   releaseDate?: string;
+  releaseType?: string;
 };
 export type ProviderArtist = {
   target: string;

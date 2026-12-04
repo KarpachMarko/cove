@@ -1,11 +1,10 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { useForm } from '@tanstack/react-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { streamQualitySchema } from '@cove/core';
 import type { StreamQuality } from '@cove/core';
-import { Circle, CircleDot } from 'lucide-react-native';
-import { colors } from '../../theme/tokens';
+import { RadioGroup } from '../../components/ui/radio-group';
 import { Text } from '../../components/ui/text';
 import { streamQualityStorage } from '../../platform/credentials';
 
@@ -54,36 +53,16 @@ export function StreamQualitySettings() {
       </Text>
       <form.Field name="quality">
         {(field) => (
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel="Streaming quality"
-            className="overflow-hidden rounded-xl border border-line bg-surface"
-          >
-            {options.map(({ value, label }, index) => {
-              const selected = current.data === value;
-              const disabled = current.isPending || save.isPending;
-              const Icon = selected ? CircleDot : Circle;
-              return (
-                <Pressable
-                  key={value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected, disabled }}
-                  disabled={disabled}
-                  onPress={() => {
-                    field.handleChange(value);
-                    void form.handleSubmit();
-                  }}
-                  className={`min-h-12 flex-row items-center gap-3 px-4 py-3 active:bg-secondary ${index > 0 ? 'border-t border-line' : ''}`}
-                >
-                  <Icon
-                    color={selected ? colors.primary : colors.muted}
-                    size={21}
-                  />
-                  <Text>{label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <RadioGroup
+            label="Streaming quality"
+            options={options}
+            selected={current.data}
+            disabled={current.isPending || save.isPending}
+            onChange={(value) => {
+              field.handleChange(value);
+              void form.handleSubmit();
+            }}
+          />
         )}
       </form.Field>
       {(current.isError || save.isError) && (

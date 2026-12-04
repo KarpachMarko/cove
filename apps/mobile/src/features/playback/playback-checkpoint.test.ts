@@ -34,4 +34,40 @@ describe('playback checkpoints', () => {
     expect(parsed).not.toHaveProperty('apiKey');
     expect(parsed.songs[0]).not.toHaveProperty('uri');
   });
+  it('keeps repeat and the original shuffle order in a saved queue', () => {
+    const restored = playbackCheckpointSchema.parse({
+      ...checkpoint,
+      repeat: 'all',
+      originalOrder: [1, 0],
+    });
+    expect(restored.repeat).toBe('all');
+    expect(restored.originalOrder).toEqual([1, 0]);
+    expect(
+      playbackCheckpointSchema.safeParse({
+        ...checkpoint,
+        originalOrder: [0, 0],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('restores a Hitmo recording without replacing its provider identity', () => {
+    const track = {
+      target: 'hitmo:track:12',
+      provider: 'hitmo',
+      title: 'Tides',
+      artist: 'Cove',
+      album: '',
+      duration: 180,
+    };
+    const restored = playbackCheckpointSchema.parse({
+      ...checkpoint,
+      songs: [
+        song,
+        { ...song, providerPlayback: { track, sessionId: 'old-session' } },
+      ],
+    });
+    expect(restored.songs[restored.index]?.providerPlayback?.track).toEqual(
+      track,
+    );
+  });
 });

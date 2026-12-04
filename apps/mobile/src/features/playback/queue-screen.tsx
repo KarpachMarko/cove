@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { AudioLines, ChevronLeft } from 'lucide-react-native';
@@ -25,6 +25,7 @@ import type { SortableRow } from '../../components/ui/sortable-list';
 import { Text } from '../../components/ui/text';
 import { Notice, Screen } from '../../components/ui/screen';
 import { colors } from '../../theme/tokens';
+import { QueueModeButtons } from './queue-mode-buttons';
 import { queueDropTarget } from './queue-drop';
 
 const rowHeight = 64;
@@ -120,6 +121,8 @@ function renderPreview(entry: QueueEntry) {
 
 export function QueueScreen({ onBack }: { onBack: () => void }) {
   const { entries, currentIndex, error } = usePlaybackQueue();
+  // Keep the track in view with enough context to show what played before it.
+  const [initialScrollIndex] = useState(() => Math.max(0, currentIndex - 2));
   const { move, enqueue, playEntry } = usePlaybackActions();
   const firstUpcoming = currentIndex + 1;
   const upcomingCount = entries.length - firstUpcoming;
@@ -191,10 +194,14 @@ export function QueueScreen({ onBack }: { onBack: () => void }) {
         <Text accessibilityRole="header" variant="heading" className="flex-1">
           Queue
         </Text>
+        <QueueModeButtons />
       </View>
       {error && <Notice title="Playback issue" message={error} />}
       <SortableList
         data={entries}
+        initialScrollIndex={
+          initialScrollIndex < entries.length ? initialScrollIndex : undefined
+        }
         keyExtractor={keyForRow}
         rowHeight={rowHeight}
         ListEmptyComponent={emptyQueue}

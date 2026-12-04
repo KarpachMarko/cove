@@ -76,20 +76,20 @@ function HomeTabs() {
 }
 export function Navigation() {
   return (
-    <PlayerOverlay>
-      <NavigationContainer
-        theme={{
-          ...DefaultTheme,
-          colors: {
-            ...DefaultTheme.colors,
-            primary: colors.primary,
-            background: colors.background,
-            card: colors.background,
-            text: colors.foreground,
-            border: colors.line,
-          },
-        }}
-      >
+    <NavigationContainer
+      theme={{
+        ...DefaultTheme,
+        colors: {
+          ...DefaultTheme.colors,
+          primary: colors.primary,
+          background: colors.background,
+          card: colors.background,
+          text: colors.foreground,
+          border: colors.line,
+        },
+      }}
+    >
+      <PlayerOverlay>
         <Stack.Navigator
           screenOptions={{
             contentStyle: { backgroundColor: colors.background },
@@ -163,7 +163,7 @@ export function Navigation() {
             )}
           </Stack.Screen>
         </Stack.Navigator>
-      </NavigationContainer>
-    </PlayerOverlay>
+      </PlayerOverlay>
+    </NavigationContainer>
   );
 }

@@ -38,12 +38,20 @@ function sourceFor(track: AudioTrack) {
   return { uri: track.uri, name: track.title, headers: track.headers };
 }
 
+type CovePlaylist = AudioPlaylist & {
+  replaceUpcoming(
+    currentIndex: number,
+    sources: ReturnType<typeof sourceFor>[],
+  ): boolean;
+};
+
 export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
   const active = useRef<
     | {
         playlist: AudioPlaylist;
         unsubscribe: () => void;
         lockScreenActive: boolean;
+        loop: AudioPlaylist['loop'];
       }
     | undefined
   >(undefined);
@@ -74,6 +82,7 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
         playlist,
         unsubscribe: () => subscription.remove(),
         lockScreenActive: false,
+        loop: 'none',
       };
       setStatus(audioStatus(playlist.currentStatus));
       return playlist;
@@ -92,6 +101,11 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
         });
         if (startIndex > 0) playlist.skipTo(startIndex);
         attach(playlist);
+      },
+      replaceUpcoming(currentIndex, tracks) {
+        const playlist = active.current?.playlist as CovePlaylist | undefined;
+        if (!playlist) return false;
+        return playlist.replaceUpcoming(currentIndex, tracks.map(sourceFor));
       },
       append(track) {
         const playlist = active.current?.playlist;
@@ -117,6 +131,12 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
       },
       pause() {
         active.current?.playlist.pause();
+      },
+      setLoop(mode) {
+        const session = active.current;
+        if (!session || session.loop === mode) return;
+        session.playlist.loop = mode;
+        session.loop = mode;
       },
       skipTo(index) {
         active.current?.playlist.skipTo(index);

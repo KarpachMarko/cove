@@ -57,7 +57,7 @@ export function useSongPlayback(pages: readonly Song[][]) {
               return seed;
             },
         selected ? firstPages.findIndex((song) => song.id === selected.id) : 0,
-        false,
+        !selected,
         async (signal, append) => {
           const seen = new Set(seed.map((song) => song.id));
           const all = [...firstPages];
@@ -99,7 +99,7 @@ export function useSongPlayback(pages: readonly Song[][]) {
           cache.setQueryData(SNAPSHOT, [
             ...new Map(all.map((song) => [song.id, song])).values(),
           ]);
-          if (!selected) append(shuffled(shuffledRemainder));
+          if (!selected) append(shuffledRemainder);
         },
       );
     },

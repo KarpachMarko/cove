@@ -74,6 +74,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
     [playlist.entry],
   );
   const save = useMutation({
+    scope: { id: 'library-playlist-write' },
     mutationFn: async (entries: typeof initial) => {
       await library.savePlaylistOrder(
         playlist.id,
@@ -253,6 +254,9 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
               renderItem={({ item, index, dragHandleRef }) => (
                 <TrackRow
                   song={item.song}
+                  excludePlaylistId={
+                    dirty || save.isPending ? playlist.id : undefined
+                  }
                   onPlay={() =>
                     playback.play(
                       field.state.value.map((entry) => entry.song),

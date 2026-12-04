@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { songSchema } from '@cove/core';
+import { repeatModeSchema } from './queue-modes';
+import { providerNameSchema, songSchema } from '@cove/core';
 
 export const playbackCheckpointSchema = z
   .object({
@@ -12,13 +13,15 @@ export const playbackCheckpointSchema = z
             .object({
               track: z.object({
                 target: z.string(),
-                provider: z.enum(['deezer', 'lossless']),
+                provider: providerNameSchema,
                 title: z.string(),
                 artist: z.string(),
                 album: z.string(),
                 duration: z.number(),
                 artwork: z.string().optional(),
                 readable: z.boolean().optional(),
+                albumTarget: z.string().optional(),
+                artistTarget: z.string().optional(),
               }),
               sessionId: z.string(),
             })
@@ -28,7 +31,16 @@ export const playbackCheckpointSchema = z
       .nonempty(),
     index: z.number().int().nonnegative(),
     seconds: z.number().nonnegative(),
+    repeat: repeatModeSchema.optional(),
+    originalOrder: z.array(z.number().int().nonnegative()).optional(),
   })
-  .refine(({ songs, index }) => index < songs.length);
+  .refine(
+    ({ songs, index, originalOrder }) =>
+      index < songs.length &&
+      (!originalOrder ||
+        (originalOrder.length === songs.length &&
+          new Set(originalOrder).size === songs.length &&
+          originalOrder.every((position) => position < songs.length))),
+  );
 
 export type PlaybackCheckpoint = z.infer<typeof playbackCheckpointSchema>;

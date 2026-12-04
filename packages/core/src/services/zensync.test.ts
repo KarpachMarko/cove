@@ -101,6 +101,46 @@ describe('ZenSync source contract', () => {
 });
 
 describe('ZenSync discovery and playback', () => {
+  it('searches and plays Hitmo without converting its track IDs to Deezer targets', async () => {
+    const { api, fetcher } = client({
+      tracks: [{ ...track, provider: 'hitmo', album: { title: '' } }],
+    });
+    const { tracks } = await api.search('Tides', 'hitmo');
+    const recording = tracks[0]!;
+    const search = new URL(String(fetcher.mock.calls[0]?.[0])).searchParams;
+    expect(search.get('provider')).toBe('hitmo');
+    expect(recording).toMatchObject({
+      target: 'hitmo:track:12',
+      provider: 'hitmo',
+      album: '',
+    });
+    const stream = api.stream(recording, 'test-session');
+    const url = new URL(stream.uri);
+    expect(url.pathname).toBe('/base/api/v2/providers/hitmo/stream');
+    expect(url.searchParams.get('target')).toBe('hitmo:track:12');
+    expect(stream.headers.Authorization).toBe('Bearer test-key');
+    expect(stream.uri).not.toContain('test-key');
+
+    fetcher.mockResolvedValueOnce(Response.json({ id: 'hitmo-request' }));
+    await api.requestTrack(recording.target, 'request-key');
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      target: 'hitmo:track:12',
+    });
+  });
+  it('keeps Deezer artist and album links for playback navigation', async () => {
+    const { api } = client([
+      {
+        ...track,
+        artist: { name: 'Cove', id: 17 },
+        album: { title: 'Blue', id: 42 },
+      },
+    ]);
+    const result = await api.search('Cove', 'deezer');
+    expect(result.tracks[0]).toMatchObject({
+      artistTarget: 'deezer:artist:17',
+      albumTarget: 'deezer:album:42',
+    });
+  });
   it('decodes Deezer artists and releases and opts in to artist search', async () => {
     const { api, fetcher } = client({
       tracks: [],
@@ -111,7 +151,9 @@ describe('ZenSync discovery and playback', () => {
           picture_big: 'https://art.example.com/cove.jpg',
         },
       ],
-      albums: [{ id: 42, title: 'Blue', artist: { name: 'Cove' } }],
+      albums: [
+        { id: 42, title: 'Blue', artist: { name: 'Cove' }, releaseType: 'ep' },
+      ],
     });
     const result = await api.search('Cove', 'deezer');
     expect(result.artists).toEqual([
@@ -122,6 +164,7 @@ describe('ZenSync discovery and playback', () => {
       },
     ]);
     expect(result.albums[0]?.target).toBe('deezer:album:42');
+    expect(result.albums[0]?.releaseType).toBe('ep');
     expect(
       new URL(String(fetcher.mock.calls[0]?.[0])).searchParams.get('artists'),
     ).toBe('1');

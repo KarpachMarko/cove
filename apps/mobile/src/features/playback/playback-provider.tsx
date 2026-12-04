@@ -25,6 +25,11 @@ import { useServices } from '../../app/session';
 import { playbackStorage } from '../../platform/playback-storage';
 import { playbackScope } from './checkpoint-scope';
 import type { PlaybackCheckpoint } from './playback-checkpoint';
+import {
+  nextRepeatMode,
+  reorderForShuffle,
+  type RepeatMode,
+} from './queue-modes';
 import { usePlaybackReporting } from './use-playback-reporting';
 import { useStreamQuality } from '../connection/stream-quality-settings';
 
@@ -47,8 +52,13 @@ type PlaybackSummary = {
   playing: boolean;
   buffering: boolean;
   message?: string;
+  shuffle: boolean;
+  repeat: RepeatMode;
 };
 type PlaybackActions = {
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+  wrapRepeat: () => void;
   restore: (checkpoint: PlaybackCheckpoint) => void;
   artwork: (song: QueueSong, size?: number) => string | undefined;
   playProvider: (track: ProviderTrack) => void;
@@ -93,6 +103,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const window = useRef({ start: 0, end: 0 });
   const sequence = useRef(0);
   const selection = useRef(0);
+  const originalOrder = useRef<string[] | undefined>(undefined);
+  const repeatMode = useRef<RepeatMode>('none');
+  const [shuffle, setShuffle] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatMode>('none');
   const request = useRef<AbortController | null>(null);
   const refill = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Play-last items follow the rest of a library that is still being paged in.
@@ -224,6 +238,17 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     function nativeTarget() {
       return entriesRef.current.length - deferredTail.current;
     }
+    function canLoopNative() {
+      return (
+        !filling.current &&
+        window.current.start === 0 &&
+        window.current.end === entriesRef.current.length
+      );
+    }
+    function syncLoop() {
+      const mode = repeatMode.current;
+      engine.setLoop(mode === 'all' && !canLoopNative() ? 'none' : mode);
+    }
     function scheduleRefill() {
       if (window.current.end >= nativeTarget() || refill.current !== null)
         return;
@@ -234,12 +259,25 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
     function fillNative(limit = APPEND_BATCH) {
       const target = nativeTarget();
-      const end = Math.min(window.current.end + limit, target);
+      const previousEnd = window.current.end;
+      const { status } = latest.current;
+      const continueRepeat =
+        repeatMode.current === 'all' &&
+        status.finished &&
+        !status.playing &&
+        !status.buffering &&
+        currentLogicalIndex() === previousEnd - 1;
+      const end = Math.min(previousEnd + limit, target);
       while (window.current.end < end) {
         const queued = entriesRef.current[window.current.end];
         if (!queued) break;
         engine.append(source(queued.song));
         window.current.end++;
+      }
+      syncLoop();
+      if (continueRepeat && window.current.end > previousEnd) {
+        engine.skipTo(previousEnd - window.current.start);
+        engine.play();
       }
       scheduleRefill();
     }
@@ -256,6 +294,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       );
       const selected = entriesRef.current[index];
       if (selected) engine.metadata(metadata(selected.song));
+      syncLoop();
       if (play) engine.play();
       scheduleRefill();
     }
@@ -297,7 +336,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           if (!seed.length) throw new Error('No songs are available.');
           await engine.prepare();
           if (controller.signal.aborted) return;
-          const ordered = shuffle ? shuffled(seed) : seed;
+          const seedEntries = seed.map(entry);
+          originalOrder.current = shuffle
+            ? seedEntries.map(({ key }) => key)
+            : undefined;
+          setShuffle(shuffle);
+          const ordered = shuffle ? shuffled(seedEntries) : seedEntries;
           const index = shuffle
             ? 0
             : Math.max(0, Math.min(start, ordered.length - 1));
@@ -306,7 +350,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           queueQuality.current = streamQuality;
           queueProviderKey.current = providerKey;
           clearResume();
-          update(ordered.map(entry));
+          update(ordered);
           loadAround(index, true);
           setBusy(false);
           if (extend) {
@@ -315,9 +359,24 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
                 if (controller.signal.aborted || !added.length) return;
                 const existing = entriesRef.current;
                 const end = existing.length - deferredTail.current;
+                const addedEntries = added.map(entry);
+                const baseline = originalOrder.current;
+                if (baseline) {
+                  const tail = baseline.slice(
+                    baseline.length - deferredTail.current,
+                  );
+                  originalOrder.current = [
+                    ...baseline.slice(
+                      0,
+                      baseline.length - deferredTail.current,
+                    ),
+                    ...addedEntries.map(({ key }) => key),
+                    ...tail,
+                  ];
+                }
                 update([
                   ...existing.slice(0, end),
-                  ...added.map(entry),
+                  ...(baseline ? shuffled(addedEntries) : addedEntries),
                   ...existing.slice(end),
                 ]);
                 fillNative();
@@ -327,6 +386,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
                 filling.current = false;
                 deferredTail.current = 0;
                 fillNative();
+                if (
+                  repeatMode.current === 'all' &&
+                  latest.current.status.finished &&
+                  currentLogicalIndex() === entriesRef.current.length - 1
+                )
+                  loadAround(0, true);
               }
             }
           }
@@ -338,6 +403,65 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       });
     }
     return {
+      toggleShuffle() {
+        run(() => {
+          const queued = entriesRef.current;
+          const previousOrder = originalOrder.current;
+          const nextOrder = previousOrder
+            ? undefined
+            : queued.map(({ key }) => key);
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const index = currentLogicalIndex();
+            if (!queued[index]) return;
+            const reordered = reorderForShuffle(
+              queued,
+              index,
+              previousOrder,
+              deferredTail.current,
+            );
+            const changed = reordered.findIndex(
+              (entry, position) => entry !== queued[position],
+            );
+            if (changed >= 0 && changed < window.current.end) {
+              const end = Math.min(index + INITIAL_LOOKAHEAD, nativeTarget());
+              const tracks = reordered
+                .slice(index + 1, end)
+                .map(({ song }) => source(song));
+              if (!engine.replaceUpcoming(index - window.current.start, tracks))
+                continue;
+              window.current.end = end;
+            }
+            originalOrder.current = nextOrder;
+            setShuffle(Boolean(nextOrder));
+            if (changed >= 0) update(reordered);
+            syncLoop();
+            scheduleRefill();
+            return;
+          }
+          setError('The track changed while updating shuffle. Try again.');
+        });
+      },
+      cycleRepeat() {
+        run(() => {
+          repeatMode.current = nextRepeatMode(repeatMode.current);
+          setRepeat(repeatMode.current);
+          syncLoop();
+        });
+      },
+      wrapRepeat() {
+        run(() => {
+          if (
+            repeatMode.current !== 'all' ||
+            filling.current ||
+            !entriesRef.current.length
+          )
+            return;
+          const index = currentLogicalIndex();
+          // Native repeat handles queues that are fully materialized from index zero.
+          if (canLoopNative()) return;
+          if (index >= entriesRef.current.length - 1) loadAround(0, true);
+        }, false);
+      },
       restore(checkpoint) {
         if (!active.current || request.current || entriesRef.current.length)
           return;
@@ -370,6 +494,13 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
               : undefined;
           pendingResume.current = point;
           setResume(point);
+          const restoredOrder = checkpoint.originalOrder?.map(
+            (index) => restored[index]!.key,
+          );
+          originalOrder.current = restoredOrder;
+          setShuffle(Boolean(restoredOrder));
+          repeatMode.current = checkpoint.repeat ?? 'none';
+          setRepeat(repeatMode.current);
           queueQuality.current = streamQuality;
           queueProviderKey.current = checkpoint.providerKey;
           update(restored);
@@ -430,6 +561,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
             position === 'next'
               ? Math.max(0, queue.currentIndex + 1)
               : queue.entries.length;
+          if (originalOrder.current) {
+            const activeKey = queue.entries[queue.currentIndex]?.key;
+            const baselineIndex =
+              position === 'last'
+                ? originalOrder.current.length
+                : (activeKey ? originalOrder.current.indexOf(activeKey) : -1) +
+                  1;
+            originalOrder.current.splice(baselineIndex, 0, queued.key);
+          }
           if (filling.current && position === 'last') deferredTail.current++;
           if (index < window.current.end) {
             engine.insert(source(song), index - window.current.start);
@@ -504,7 +644,14 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         run(() => {
           clearResume();
           fillNative();
-          engine.next();
+          if (
+            repeatMode.current === 'all' &&
+            !filling.current &&
+            !canLoopNative() &&
+            currentLogicalIndex() === entriesRef.current.length - 1
+          ) {
+            loadAround(0, latest.current.status.playing);
+          } else engine.next();
         });
       },
       previous() {
@@ -516,6 +663,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           const index = currentLogicalIndex();
           if (index > 0 && index === window.current.start)
             loadAround(index - 1, latest.current.status.playing);
+          else if (
+            index === 0 &&
+            repeatMode.current === 'all' &&
+            !filling.current
+          )
+            loadAround(
+              entriesRef.current.length - 1,
+              latest.current.status.playing,
+            );
           else engine.previous();
         });
       },
@@ -530,7 +686,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     };
   }, [engine, library, providerKey, providers, streamQuality]);
 
-  const { restore } = actions;
+  const { restore, wrapRepeat } = actions;
+  useEffect(() => {
+    if (status.finished && !status.playing && !status.buffering) wrapRepeat();
+  }, [status.finished, status.playing, status.buffering, wrapRepeat]);
   useEffect(() => {
     let cancelled = false;
     void playbackStorage.load(scope).then((checkpoint) => {
@@ -543,6 +702,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const position = resume?.seconds ?? status.currentTime;
   const checkpoint = useRef({
+    shuffle,
+    repeat,
     entries,
     currentIndex,
     position,
@@ -555,6 +716,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         position: number;
         playing: boolean;
         at: number;
+        shuffle: boolean;
+        repeat: RepeatMode;
       }
     | undefined
   >(undefined);
@@ -565,12 +728,18 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         currentIndex: index,
         position,
         playing,
+        shuffle,
+        repeat,
       } = checkpoint.current;
       if (!entries[index] || !Number.isFinite(position) || position < 0) return;
       const last = lastSaved.current;
       const now = Date.now();
       const changedQueue =
-        !last || last.entries !== entries || last.index !== index;
+        !last ||
+        last.entries !== entries ||
+        last.index !== index ||
+        last.shuffle !== shuffle ||
+        last.repeat !== repeat;
       if (
         !changedQueue &&
         last.position === position &&
@@ -584,13 +753,31 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         now - last.at < 5000
       )
         return;
-      lastSaved.current = { entries, index, position, playing, at: now };
+      lastSaved.current = {
+        entries,
+        index,
+        position,
+        playing,
+        shuffle,
+        repeat,
+        at: now,
+      };
+      const positions = shuffle
+        ? new Map(entries.map(({ key }, position) => [key, position]))
+        : undefined;
       playbackStorage.save(scope, {
         version: 1,
         providerKey: queueProviderKey.current,
         songs: entries.map(({ song }) => song),
         index,
         seconds: position,
+        repeat,
+        originalOrder: positions
+          ? originalOrder.current?.flatMap((key) => {
+              const position = positions.get(key);
+              return position === undefined ? [] : [position];
+            })
+          : undefined,
       });
     },
     [scope],
@@ -598,15 +785,25 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   useLayoutEffect(() => {
     checkpoint.current = {
+      shuffle,
+      repeat,
       entries,
       currentIndex,
       position,
       playing: status.playing,
     };
-  }, [currentIndex, entries, position, status.playing]);
+  }, [currentIndex, entries, position, repeat, shuffle, status.playing]);
   useEffect(() => {
     saveCheckpoint();
-  }, [currentIndex, entries, position, saveCheckpoint, status.playing]);
+  }, [
+    currentIndex,
+    entries,
+    position,
+    repeat,
+    saveCheckpoint,
+    shuffle,
+    status.playing,
+  ]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') saveCheckpoint(true);
@@ -638,8 +835,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       playing: status.playing,
       buffering: status.buffering,
       message: feedback?.text,
+      shuffle,
+      repeat,
     }),
-    [status.playing, status.buffering, feedback?.text],
+    [status.playing, status.buffering, feedback?.text, repeat, shuffle],
   );
   return (
     <PlaybackActionsContext.Provider value={actions}>

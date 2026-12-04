@@ -22,12 +22,14 @@ export type AudioStatus = {
 export interface AudioEngine {
   prepare(): Promise<void>;
   load(tracks: readonly AudioTrack[], startIndex: number): void;
+  replaceUpcoming(currentIndex: number, tracks: readonly AudioTrack[]): boolean;
   append(track: AudioTrack): void;
   insert(track: AudioTrack, index: number): void;
   remove(index: number): void;
   move(track: AudioTrack, from: number, to: number): void;
   play(): void;
   pause(): void;
+  setLoop(mode: 'none' | 'all' | 'single'): void;
   skipTo(index: number): void;
   next(): void;
   previous(): void;

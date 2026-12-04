@@ -47,6 +47,7 @@ export function IconButton({
   tint = colors.primary,
   size = 24,
   disabled,
+  loading,
   accessibilityState,
   ...props
 }: Omit<PressableProps, 'children'> & {
@@ -54,6 +55,7 @@ export function IconButton({
   label: string;
   tint?: string;
   size?: number;
+  loading?: boolean;
 }) {
   return (
     <Pressable
@@ -64,10 +66,15 @@ export function IconButton({
       accessibilityState={{
         ...accessibilityState,
         disabled: Boolean(disabled),
+        busy: loading,
       }}
       className={`min-h-12 min-w-12 items-center justify-center rounded-full active:bg-secondary ${disabled ? 'opacity-30' : ''}`}
     >
-      <Icon size={size} color={tint} />
+      {loading ? (
+        <ActivityIndicator color={tint} />
+      ) : (
+        <Icon size={size} color={tint} />
+      )}
     </Pressable>
   );
 }

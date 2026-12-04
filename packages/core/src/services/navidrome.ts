@@ -181,14 +181,23 @@ export class NavidromeClient {
     return result.albumList2.album;
   }
   async album(id: string, signal?: AbortSignal) {
-    return (
-      await this.request(
-        'getAlbum',
-        z.object({ album: albumSchema.extend({ song: songs }) }),
-        new URLSearchParams({ id }),
-        signal,
-      )
-    ).album;
+    const { album } = await this.request(
+      'getAlbum',
+      z.object({ album: albumSchema.extend({ song: songs }) }),
+      new URLSearchParams({ id }),
+      signal,
+    );
+    return {
+      ...album,
+      song: album.song.map((song) => ({
+        ...song,
+        albumId: song.albumId || album.id,
+        album: song.album || album.name,
+        artistId:
+          song.artistId ||
+          (song.artist === album.artist ? album.artistId : undefined),
+      })),
+    };
   }
   async artists(signal?: AbortSignal) {
     const result = await this.request(
@@ -242,6 +251,28 @@ export class NavidromeClient {
       'createPlaylist',
       z.object({ status: z.literal('ok') }),
       params,
+      undefined,
+      'POST',
+    );
+  }
+  async addPlaylistSong(
+    id: string,
+    songId: string,
+    position: 'top' | 'bottom',
+  ) {
+    if (position === 'top') {
+      const { entry } = await this.playlist(id);
+      await this.savePlaylistOrder(id, [
+        songId,
+        ...entry.map((song) => song.id),
+      ]);
+      return;
+    }
+
+    await this.request(
+      'updatePlaylist',
+      ok,
+      new URLSearchParams({ playlistId: id, songIdToAdd: songId }),
       undefined,
       'POST',
     );

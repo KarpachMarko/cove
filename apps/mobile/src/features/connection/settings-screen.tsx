@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 import { FormScrollView } from '../../components/ui/form-scroll-view';
 import { StreamQualitySettings } from './stream-quality-settings';
+import { PlaylistPositionSettings } from '../playlists/playlist-position-settings';
 import { ZenSyncConnectionForm } from './zensync-connection-form';
 import { useMutation } from '@tanstack/react-query';
 import { useSession } from '../../app/session';
@@ -17,6 +18,9 @@ export function SettingsScreen() {
         <View className="gap-5 px-5 pb-8">
           <View className="gap-4 rounded-2xl border border-line bg-surface p-4">
             <StreamQualitySettings />
+          </View>
+          <View className="rounded-2xl border border-line bg-surface p-4">
+            <PlaylistPositionSettings />
           </View>
           <View className="gap-3 rounded-2xl border border-line bg-surface p-4">
             <Text variant="heading" accessibilityRole="header">

@@ -1,4 +1,4 @@
-import { FlatList, Pressable, ScrollView, View } from 'react-native';
+import { FlatList, Pressable, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -9,6 +9,7 @@ import { Artwork } from '../../components/ui/artwork';
 import { CatalogHeading } from '../../components/ui/catalog-heading';
 import { Loading, Notice, Screen } from '../../components/ui/screen';
 import { Text } from '../../components/ui/text';
+import { artistReleaseSections } from '../library/artist-releases';
 import { ProviderRow } from './provider-row';
 
 function useCatalog(target: string, provider: ProviderName) {
@@ -67,45 +68,59 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
             />
           ) : undefined
         }
-        renderItem={({ item }) => <ProviderRow track={item} />}
+        renderItem={({ item }) => (
+          <ProviderRow
+            track={{
+              ...item,
+              artistTarget:
+                item.artistTarget ??
+                (item.artist === artist.name ? artist.target : undefined),
+            }}
+          />
+        )}
         ListFooterComponent={
-          catalog.data?.albums.length ? (
-            <View className="gap-3 py-6">
-              <Text
-                variant="heading"
-                accessibilityRole="header"
-                className="px-5"
-              >
-                Releases
-              </Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerClassName="gap-3 px-5"
-              >
-                {catalog.data.albums.map((album) => (
-                  <Pressable
-                    key={album.target}
-                    accessibilityRole="button"
-                    className="w-36 gap-2 active:opacity-70"
-                    onPress={() =>
-                      navigation.navigate('ProviderAlbum', { album })
-                    }
-                  >
-                    <Artwork uri={album.artwork} size="large" />
-                    <Text variant="label" numberOfLines={2}>
-                      {album.title}
-                    </Text>
-                    {album.releaseDate && (
-                      <Text variant="caption">
-                        {album.releaseDate.slice(0, 4)}
+          <>
+            {artistReleaseSections(
+              catalog.data?.albums ?? [],
+              ({ releaseType }) => (releaseType ? [releaseType] : []),
+            ).map(({ title, data }) => (
+              <View key={title} className="gap-3 py-6">
+                <Text
+                  variant="heading"
+                  accessibilityRole="header"
+                  className="px-5"
+                >
+                  {title}
+                </Text>
+                <FlatList
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerClassName="gap-3 px-5"
+                  data={data}
+                  keyExtractor={(album) => album.target}
+                  renderItem={({ item: album }) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      className="w-36 gap-2 active:opacity-70"
+                      onPress={() =>
+                        navigation.navigate('ProviderAlbum', { album })
+                      }
+                    >
+                      <Artwork uri={album.artwork} size="large" />
+                      <Text variant="label" numberOfLines={2}>
+                        {album.title}
                       </Text>
-                    )}
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          ) : undefined
+                      {album.releaseDate && (
+                        <Text variant="caption">
+                          {album.releaseDate.slice(0, 4)}
+                        </Text>
+                      )}
+                    </Pressable>
+                  )}
+                />
+              </View>
+            ))}
+          </>
         }
       />
     </Screen>
@@ -143,11 +158,11 @@ export function ProviderAlbumScreen({ album }: { album: ProviderAlbum }) {
         }
         renderItem={({ item }) => (
           <ProviderRow
-            track={
-              item.artwork || !album.artwork
-                ? item
-                : { ...item, artwork: album.artwork }
-            }
+            track={{
+              ...item,
+              artwork: item.artwork || album.artwork,
+              albumTarget: album.target,
+            }}
           />
         )}
       />

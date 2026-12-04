@@ -18,12 +18,14 @@ export const TrackRow = memo(function TrackRow({
   trailing,
   trackNumber,
   playbackIndex,
+  excludePlaylistId,
 }: {
   song: Song;
   onPlay?: (song: Song, index: number) => void;
   trailing?: React.ReactNode;
   trackNumber?: number;
   playbackIndex?: number;
+  excludePlaylistId?: string;
 }) {
   const { library } = useServices();
   const playback = usePlaybackActions();
@@ -163,9 +165,13 @@ export const TrackRow = memo(function TrackRow({
         {trailing}
         <IconButton
           icon={MoreHorizontal}
-          label={`Queue actions for ${song.title}`}
+          label={`Actions for ${song.title}`}
           tint={colors.foreground}
-          onPress={open ? () => settle(false) : () => openActions(song)}
+          onPress={
+            open
+              ? () => settle(false)
+              : () => openActions({ song, excludePlaylistId })
+          }
         />
       </Animated.View>
     </View>

@@ -2,27 +2,36 @@ import { createContext, useContext, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { Modal, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ListEnd, ListStart } from 'lucide-react-native';
+import { ListEnd, ListPlus, ListStart } from 'lucide-react-native';
 import type { Song } from '@cove/core';
 import { useServices } from '../../app/session';
 import { Artwork } from '../../components/ui/artwork';
 import { Text } from '../../components/ui/text';
 import { colors } from '../../theme/tokens';
 import { usePlaybackActions } from './playback-provider';
+import { AddToPlaylist } from '../playlists/add-to-playlist';
 
-const SongActions = createContext<((song: Song) => void) | null>(null);
+type SongActionTarget = { song: Song; excludePlaylistId?: string };
+const SongActions = createContext<((target: SongActionTarget) => void) | null>(
+  null,
+);
 const queueActions = [
   { position: 'next', label: 'Play next', Icon: ListStart },
   { position: 'last', label: 'Play last', Icon: ListEnd },
 ] as const;
 
 export function SongActionsProvider({ children }: PropsWithChildren) {
-  const [song, setSong] = useState<Song>();
+  const [target, setTarget] = useState<SongActionTarget>();
+  const [choosingPlaylist, setChoosingPlaylist] = useState(false);
+  const song = target?.song;
   const { library } = useServices();
   const { enqueue } = usePlaybackActions();
-  const close = () => setSong(undefined);
+  const close = () => {
+    setTarget(undefined);
+    setChoosingPlaylist(false);
+  };
   return (
-    <SongActions.Provider value={setSong}>
+    <SongActions.Provider value={setTarget}>
       {children}
       <Modal
         transparent
@@ -60,22 +69,38 @@ export function SongActionsProvider({ children }: PropsWithChildren) {
                     </Text>
                   </View>
                 </View>
-                <View>
-                  {queueActions.map(({ position, label, Icon }) => (
+                {choosingPlaylist ? (
+                  <AddToPlaylist
+                    song={song}
+                    excludePlaylistId={target?.excludePlaylistId}
+                    onAdded={close}
+                  />
+                ) : (
+                  <View>
+                    {queueActions.map(({ position, label, Icon }) => (
+                      <Pressable
+                        key={position}
+                        onPress={() => {
+                          close();
+                          enqueue(song, position);
+                        }}
+                        className="min-h-12 flex-row items-center gap-3 rounded-xl px-2 active:bg-secondary"
+                        accessibilityRole="button"
+                      >
+                        <Icon size={22} color={colors.primary} />
+                        <Text>{label}</Text>
+                      </Pressable>
+                    ))}
                     <Pressable
-                      key={position}
-                      onPress={() => {
-                        close();
-                        enqueue(song, position);
-                      }}
+                      onPress={() => setChoosingPlaylist(true)}
                       className="min-h-12 flex-row items-center gap-3 rounded-xl px-2 active:bg-secondary"
                       accessibilityRole="button"
                     >
-                      <Icon size={22} color={colors.primary} />
-                      <Text>{label}</Text>
+                      <ListPlus size={22} color={colors.primary} />
+                      <Text>Add to playlist</Text>
                     </Pressable>
-                  ))}
-                </View>
+                  </View>
+                )}
               </View>
             </SafeAreaView>
           )}

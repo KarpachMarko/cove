@@ -31,7 +31,7 @@ export type SortableRow<T> = {
 
 type SortableListProps<T> = Pick<
   FlatListProps<T>,
-  'ListEmptyComponent' | 'ListFooterComponent'
+  'ListEmptyComponent' | 'ListFooterComponent' | 'initialScrollIndex'
 > & {
   data: readonly T[];
   header?: ReactNode;

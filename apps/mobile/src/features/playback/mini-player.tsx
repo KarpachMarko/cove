@@ -14,7 +14,7 @@ import { Text } from '../../components/ui/text';
 export function MiniPlayer() {
   const open = useOpenPlayer();
   const { current, currentIndex, entries, error } = usePlaybackQueue();
-  const { playing, buffering, message } = usePlaybackSummary();
+  const { playing, buffering, message, repeat } = usePlaybackSummary();
   const { toggle, next, artwork } = usePlaybackActions();
   const busy = usePlaybackBusy();
   if (!current)
@@ -52,26 +52,18 @@ export function MiniPlayer() {
           </View>
         </Pressable>
       </MiniPlayerGesture>
-      {busy || (buffering && !error) ? (
-        <View className="min-w-12 items-center justify-center">
-          <ActivityIndicator
-            color={colors.primary}
-            accessibilityLabel="Loading track"
-          />
-        </View>
-      ) : (
-        <IconButton
-          tint={colors.foreground}
-          icon={playing ? Pause : Play}
-          label={playing ? 'Pause' : 'Play'}
-          onPress={toggle}
-        />
-      )}
+      <IconButton
+        tint={colors.foreground}
+        icon={playing ? Pause : Play}
+        label={playing ? 'Pause' : 'Play'}
+        loading={busy || (buffering && !error)}
+        onPress={toggle}
+      />
       <IconButton
         tint={colors.foreground}
         icon={SkipForward}
         label="Next track"
-        disabled={currentIndex >= entries.length - 1}
+        disabled={repeat !== 'all' && currentIndex >= entries.length - 1}
         onPress={next}
       />
       <IconButton

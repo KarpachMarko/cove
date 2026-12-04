@@ -171,6 +171,7 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
                   <PlayerScreen
                     expanded={expanded}
                     dismissArtwork={dismissArtwork}
+                    onNavigate={close}
                   />
                 </>
               )}
