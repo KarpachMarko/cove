@@ -80,6 +80,7 @@ type PlaybackActions = {
   ) => void;
   move: (fromKey: string, toKey: string) => void;
   toggle: () => void;
+  pause: () => void;
   next: () => void;
   previous: () => void;
   seek: (seconds: number) => void;
@@ -672,6 +673,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           update(moveUpcoming(state, from, to).entries);
           fillNative();
         });
+      },
+      pause() {
+        resumePlay.current = false;
+        engine.pause();
       },
       toggle() {
         run(async () => {

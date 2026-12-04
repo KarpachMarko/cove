@@ -40,6 +40,38 @@ describe('ZenSync source contract', () => {
       body: JSON.stringify({ songId: 'song-1' }),
     });
   });
+  it.each([
+    { target: 'library-donor' },
+    { providerTarget: 'lossless:track:one:12' },
+  ])('queues audio replacement using %j', async (recording) => {
+    const { api, fetcher } = client({ id: 'replacement-1' });
+    await expect(
+      api.replaceSong('original', recording, 'stable-key'),
+    ).resolves.toEqual({
+      id: 'replacement-1',
+    });
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe('https://zen.example.com/base/api/v2/song-replacements');
+    expect(init).toMatchObject({
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer test-key',
+        'Idempotency-Key': 'stable-key',
+      },
+      body: JSON.stringify({
+        source: 'original',
+        ...recording,
+        allowFormatChange: true,
+      }),
+    });
+    fetcher.mockResolvedValueOnce(
+      Response.json({ id: 'replacement-1', state: 'completed' }),
+    );
+    await expect(api.songReplacement('replacement-1')).resolves.toMatchObject({
+      state: 'completed',
+    });
+    expect(fetcher.mock.calls[1]?.[0]).toBe(`${url}/replacement-1`);
+  });
   it('uses bearer authentication with details and an explicit provider', async () => {
     const { api, fetcher } = client({
       tracks: [track],

@@ -1,7 +1,11 @@
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { PropsWithChildren } from 'react';
-import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  DefaultTheme,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   BottomTabBar,
@@ -18,6 +22,7 @@ import { AlbumScreen } from '../features/library/album-screen';
 import { ArtistScreen } from '../features/library/artist-screen';
 import { PlaylistScreen } from '../features/playlists/playlist-screen';
 import { SearchScreen } from '../features/search/search-screen';
+import { ReplaceSongScreen } from '../features/search/replace-song-screen';
 import {
   ProviderAlbumScreen,
   ProviderArtistScreen,
@@ -28,6 +33,7 @@ import { MiniPlayer } from '../features/playback/mini-player';
 import { colors } from '../theme/tokens';
 import { Pressable } from '../components/ui/pressable';
 import { IconButton } from '../components/ui/button';
+const navigationRef = createNavigationContainerRef<RootStackParams>();
 const Stack = createNativeStackNavigator<RootStackParams>();
 const Tabs = createBottomTabNavigator<TabParams>();
 function Footer({ children }: PropsWithChildren) {
@@ -109,6 +115,7 @@ function HomeTabs() {
 export function Navigation() {
   return (
     <NavigationContainer
+      ref={navigationRef}
       theme={{
         ...DefaultTheme,
         colors: {
@@ -121,7 +128,11 @@ export function Navigation() {
         },
       }}
     >
-      <PlayerOverlay>
+      <PlayerOverlay
+        onReplaceSong={(song) =>
+          navigationRef.navigate('ReplaceSong', { song })
+        }
+      >
         <Stack.Navigator
           screenOptions={{
             contentStyle: { backgroundColor: colors.background },
@@ -152,6 +163,7 @@ export function Navigation() {
               </Footer>
             )}
           </Stack.Screen>
+          <Stack.Screen name="ReplaceSong" component={ReplaceSongScreen} />
           <Stack.Screen name="Downloaded">
             {() => (
               <Footer>

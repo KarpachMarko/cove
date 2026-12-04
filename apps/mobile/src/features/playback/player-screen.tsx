@@ -1,12 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import Animated from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTrackSwipe } from './track-gestures';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Slider from '@react-native-community/slider';
 import {
   Download,
+  MoreHorizontal,
   Check,
   X,
   Pause,
@@ -32,11 +33,13 @@ import {
   usePlaybackSummary,
 } from './playback-provider';
 import { QueueModeButtons } from './queue-mode-buttons';
+import { useSongActions } from './song-actions';
 import { Artwork } from '../../components/ui/artwork';
 import { IconButton } from '../../components/ui/button';
 import { Text } from '../../components/ui/text';
 import { colors } from '../../theme/tokens';
 import { Notice } from '../../components/ui/screen';
+import type { PlayerPreview } from './player-overlay';
 
 function PlayerDownloadAction({ song }: { song: Song }) {
   const { saved, transfers, download, cancel } = useDownloads();
@@ -88,43 +91,68 @@ export function time(seconds: number) {
 }
 export function PlayerScreen({
   expanded,
-  dismissArtwork,
+  preview,
+  createDismiss,
   onShowQueue,
   onNavigate,
 }: {
   expanded: boolean;
-  dismissArtwork: ReturnType<typeof Gesture.Pan>;
+  preview?: PlayerPreview;
+  createDismiss: () => ReturnType<typeof Gesture.Pan>;
   onShowQueue: () => void;
   onNavigate: () => void;
 }) {
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+  const [viewportHeight, setViewportHeight] = useState(0);
+  // Leave room for the scroll content's vertical padding.
+  const landscapeCoverSize = Math.min(350, Math.max(0, viewportHeight - 24));
   const links = useMediaLinks();
-  const { current, error, entries, quality } = usePlaybackQueue();
-  const { toggle, previous, next, seek, artwork } = usePlaybackActions();
-  const status = usePlaybackStatus();
+  const openActions = useSongActions();
+  const queue = usePlaybackQueue();
+  const playback = usePlaybackActions();
+  const playbackStatus = usePlaybackStatus();
   const busy = usePlaybackBusy();
+  const current = preview?.song ?? queue.current;
+  const error = preview ? preview.error : queue.error;
+  const quality = preview ? undefined : queue.quality;
+  const status = preview?.status ?? playbackStatus;
+  const toggle = preview?.toggle ?? playback.toggle;
+  const loading = preview
+    ? preview.loading
+    : busy || (status.buffering && !error);
   const { repeat } = usePlaybackSummary();
   const { pan, style } = useTrackSwipe();
+  const [dismissLeft, dismissRight] = useMemo(
+    () => [createDismiss(), createDismiss()],
+    [createDismiss],
+  );
   const nativeScroll = useMemo(() => Gesture.Native(), []);
+  const previewing = Boolean(preview);
   const coverGesture = useMemo(
     () =>
       Gesture.Race(
-        pan.blocksExternalGesture(nativeScroll),
-        dismissArtwork.blocksExternalGesture(nativeScroll),
-        Gesture.Pan()
-          .activeOffsetY(-10)
-          .failOffsetX([-16, 16])
-          .blocksExternalGesture(nativeScroll)
-          .onEnd(({ translationY, velocityY }, successful) => {
-            if (successful && translationY + velocityY * 0.12 < -48)
-              scheduleOnRN(onShowQueue);
-          }),
+        createDismiss().blocksExternalGesture(nativeScroll),
+        ...(!previewing
+          ? [
+              pan.blocksExternalGesture(nativeScroll),
+              Gesture.Pan()
+                .activeOffsetY(-10)
+                .failOffsetX([-16, 16])
+                .blocksExternalGesture(nativeScroll)
+                .onEnd(({ translationY, velocityY }, successful) => {
+                  if (successful && translationY + velocityY * 0.12 < -48)
+                    scheduleOnRN(onShowQueue);
+                }),
+            ]
+          : []),
         Gesture.Tap()
           .numberOfTaps(2)
           .onEnd((_, successful) => {
             if (successful) scheduleOnRN(toggle);
           }),
       ),
-    [dismissArtwork, nativeScroll, onShowQueue, pan, toggle],
+    [createDismiss, nativeScroll, onShowQueue, pan, previewing, toggle],
   );
   if (!current)
     return (
@@ -155,128 +183,179 @@ export function PlayerScreen({
     ? links.artist(artist, artistId, provider.artistTarget)
     : links.libraryArtist(artist, artistId);
   const openAlbum =
-    albumLink &&
-    (() => {
-      albumLink();
-      onNavigate();
-    });
+    !preview && albumLink
+      ? () => {
+          albumLink();
+          onNavigate();
+        }
+      : undefined;
   const openArtist =
-    artistLink &&
-    (() => {
-      artistLink();
-      onNavigate();
-    });
+    !preview && artistLink
+      ? () => {
+          artistLink();
+          onNavigate();
+        }
+      : undefined;
   return (
-    <View className="flex-1">
+    <View className="flex-1 flex-row">
+      <GestureDetector gesture={dismissLeft}>
+        <View collapsable={false} className="flex-1" />
+      </GestureDetector>
       <GestureDetector gesture={nativeScroll}>
-        <ScrollView contentContainerClassName="mx-auto w-full max-w-xl grow justify-center gap-5 px-7 py-6">
+        <ScrollView
+          className={`w-full ${landscape ? 'max-w-5xl' : 'max-w-xl'}`}
+          contentContainerClassName={
+            landscape
+              ? 'grow flex-row items-center justify-center gap-8 px-7 py-3'
+              : 'grow justify-center gap-5 px-7 py-6'
+          }
+          onLayout={({ nativeEvent }) =>
+            setViewportHeight(nativeEvent.layout.height)
+          }
+        >
           <GestureDetector gesture={coverGesture}>
-            <Animated.View
+            <View
               collapsable={false}
-              style={style}
-              className="mx-auto w-full max-w-[350px]"
+              className={
+                landscape ? 'flex-1 self-stretch justify-center' : '-mx-7 px-7'
+              }
             >
-              <Artwork
-                uri={artwork(current, expanded ? 1000 : 160)}
-                size="large"
-              />
-            </Animated.View>
+              <Animated.View
+                style={
+                  landscape && viewportHeight > 0
+                    ? [style, { maxWidth: landscapeCoverSize }]
+                    : style
+                }
+                className="mx-auto w-full max-w-[350px]"
+              >
+                <Artwork
+                  uri={playback.artwork(current, expanded ? 1000 : 160)}
+                  size="large"
+                />
+              </Animated.View>
+            </View>
           </GestureDetector>
-          <View className="flex-row items-center gap-2">
-            <View className="flex-1">
-              <MediaLabel
-                variant="heading"
-                className="text-2xl leading-7"
-                style={{ includeFontPadding: false }}
-                onPress={openAlbum}
-              >
-                {current.title}
-              </MediaLabel>
-              <MediaLabel
-                className="leading-5 text-primary"
-                numberOfLines={2}
-                ellipsizeMode="tail"
-                style={{ includeFontPadding: false }}
-                onPress={openArtist}
-              >
-                {artist}
-              </MediaLabel>
-              {!!album && (
+          <View
+            className={
+              landscape ? 'min-w-0 max-w-[440px] flex-1 gap-3' : 'gap-5'
+            }
+          >
+            <View className="flex-row items-center gap-2">
+              <View className="flex-1">
                 <MediaLabel
-                  variant="caption"
-                  className="leading-4"
+                  variant="heading"
+                  className="text-2xl leading-7"
                   style={{ includeFontPadding: false }}
                   onPress={openAlbum}
                 >
-                  {album}
+                  {current.title}
                 </MediaLabel>
-              )}
-              {!!quality && (
-                <Text variant="caption" className="mt-1">
-                  {quality}
-                </Text>
+                <MediaLabel
+                  className="leading-5 text-primary"
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                  style={{ includeFontPadding: false }}
+                  onPress={openArtist}
+                >
+                  {artist}
+                </MediaLabel>
+                {!!album && (
+                  <MediaLabel
+                    variant="caption"
+                    className="leading-4"
+                    style={{ includeFontPadding: false }}
+                    onPress={openAlbum}
+                  >
+                    {album}
+                  </MediaLabel>
+                )}
+                {!!quality && (
+                  <Text variant="caption" className="mt-1">
+                    {quality}
+                  </Text>
+                )}
+              </View>
+              {expanded &&
+                !preview &&
+                (provider ? (
+                  <PlayerLibraryAction track={provider} />
+                ) : (
+                  <PlayerDownloadAction song={current} />
+                ))}
+              {expanded && !preview && (
+                <IconButton
+                  icon={MoreHorizontal}
+                  label={`Actions for ${current.title}`}
+                  tint={colors.foreground}
+                  onPress={() => openActions({ song: current })}
+                />
               )}
             </View>
-            {expanded &&
-              (provider ? (
-                <PlayerLibraryAction track={provider} />
-              ) : (
-                <PlayerDownloadAction song={current} />
-              ))}
-          </View>
-          <View>
-            <Slider
-              accessibilityLabel="Playback position"
-              disabled={!status.loaded || status.duration <= 0}
-              minimumValue={0}
-              maximumValue={Math.max(1, status.duration)}
-              value={status.currentTime}
-              onSlidingComplete={seek}
-              minimumTrackTintColor={colors.primary}
-              maximumTrackTintColor={colors.line}
-              thumbTintColor={colors.primary}
-            />
-            <View className="flex-row justify-between">
-              <Text variant="caption">{time(status.currentTime)}</Text>
-              <Text variant="caption">{time(status.duration)}</Text>
+            <View>
+              <Slider
+                accessibilityLabel="Playback position"
+                disabled={!status.loaded || status.duration <= 0}
+                minimumValue={0}
+                maximumValue={Math.max(1, status.duration)}
+                value={status.currentTime}
+                onSlidingComplete={preview?.seek ?? playback.seek}
+                minimumTrackTintColor={colors.primary}
+                maximumTrackTintColor={colors.line}
+                thumbTintColor={colors.primary}
+              />
+              <View className="flex-row justify-between">
+                <Text variant="caption">{time(status.currentTime)}</Text>
+                <Text variant="caption">{time(status.duration)}</Text>
+              </View>
             </View>
+            <View className="flex-row items-center justify-evenly">
+              {!preview && (
+                <IconButton
+                  tint={colors.foreground}
+                  size={30}
+                  icon={SkipBack}
+                  label="Previous track"
+                  onPress={playback.previous}
+                />
+              )}
+              <IconButton
+                tint={colors.foreground}
+                size={30}
+                icon={status.playing ? Pause : Play}
+                label={status.playing ? 'Pause' : 'Play'}
+                loading={loading}
+                disabled={loading && previewing}
+                onPress={toggle}
+              />
+              {!preview && (
+                <IconButton
+                  tint={colors.foreground}
+                  size={30}
+                  icon={SkipForward}
+                  label="Next track"
+                  disabled={
+                    repeat !== 'all' &&
+                    status.currentIndex >= queue.entries.length - 1
+                  }
+                  onPress={playback.next}
+                />
+              )}
+            </View>
+            {!preview && (
+              <View className="items-center">
+                <QueueModeButtons />
+              </View>
+            )}
+            {error && (
+              <Text accessibilityRole="alert" className="text-primary">
+                {error}
+              </Text>
+            )}
           </View>
-          <View className="flex-row items-center justify-evenly">
-            <IconButton
-              tint={colors.foreground}
-              size={30}
-              icon={SkipBack}
-              label="Previous track"
-              onPress={previous}
-            />
-            <IconButton
-              tint={colors.foreground}
-              size={30}
-              icon={status.playing ? Pause : Play}
-              label={status.playing ? 'Pause' : 'Play'}
-              loading={busy || (status.buffering && !error)}
-              onPress={toggle}
-            />
-            <IconButton
-              tint={colors.foreground}
-              size={30}
-              icon={SkipForward}
-              label="Next track"
-              disabled={
-                repeat !== 'all' && status.currentIndex >= entries.length - 1
-              }
-              onPress={next}
-            />
-          </View>
-          <View className="items-center">
-            <QueueModeButtons />
-          </View>
-          {error && (
-            <Text accessibilityRole="alert" className="text-primary">
-              {error}
-            </Text>
-          )}
         </ScrollView>
+      </GestureDetector>
+      <GestureDetector gesture={dismissRight}>
+        <View collapsable={false} className="flex-1" />
       </GestureDetector>
     </View>
   );

@@ -23,6 +23,21 @@ export type Transfer = {
   state: 'queued' | 'downloading' | 'failed';
 };
 
+const storageUnits = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
+const storageNumber = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 1,
+});
+
+export function formatDownloadSize(bytes: number) {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 999.95 && unit < storageUnits.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return `${storageNumber.format(value)} ${storageUnits[unit]}`;
+}
+
 // Fail closed for HTML, JSON (including HTTP-200 Subsonic errors), and unknown containers.
 export function audioExtension(bytes: Uint8Array): string | undefined {
   const tag = (start: number, end: number) =>

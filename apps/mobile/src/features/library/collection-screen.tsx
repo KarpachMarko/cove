@@ -1,3 +1,7 @@
+import {
+  fetchMore,
+  PaginationFooter,
+} from '../../components/ui/pagination-footer';
 import { useSongActions } from '../playback/song-actions';
 import { useMediaLinks } from './media-links';
 import { useCallback, useMemo } from 'react';
@@ -85,6 +89,8 @@ export function CollectionScreen({
         data={rows}
         windowSize={9}
         keyExtractor={(item) => item.data.id}
+        onEndReached={() => fetchMore(more)}
+        onEndReachedThreshold={0.25}
         refreshing={query.isRefetching}
         onRefresh={() => {
           if (kind === 'songs') invalidate();
@@ -179,26 +185,21 @@ export function CollectionScreen({
         }}
         ListFooterComponent={
           <>
-            {query.isError && rows.length > 0 && (
-              <Notice
-                title="Could not refresh this collection"
-                message={query.error.message}
-                retry={() => {
-                  void query.refetch();
-                }}
-              />
-            )}
-            {more?.hasNextPage && (
-              <Button
-                variant="ghost"
-                loading={more.isFetchingNextPage}
-                onPress={() => {
-                  void more.fetchNextPage();
-                }}
-              >
-                Load more
-              </Button>
-            )}
+            {query.isError &&
+              !more?.isFetchNextPageError &&
+              rows.length > 0 && (
+                <Notice
+                  title="Could not refresh this collection"
+                  message={query.error.message}
+                  retry={() => {
+                    void query.refetch();
+                  }}
+                />
+              )}
+            <PaginationFooter
+              page={more}
+              errorTitle={`Could not load more ${title.toLowerCase()}`}
+            />
           </>
         }
       />

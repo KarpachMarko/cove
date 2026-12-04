@@ -43,12 +43,37 @@ export function rankSearchResults<T>(
   query: string,
   rows: readonly T[],
   fieldsFor: (row: T) => SearchFields,
+  ties?: {
+    recording?: SearchFields;
+    sourceFor: (row: T) => string;
+  },
 ): T[] {
   const normalized = normalize(query);
   if (!normalized) return [...rows];
   const terms = [...new Set(normalized.split(' '))];
+  const artist = normalize(ties?.recording?.artist ?? '');
+  const album = normalize(ties?.recording?.album ?? '');
+  const sourcePositions = new Map<string, number>();
   return rows
-    .map((row) => ({ row, score: score(normalized, terms, fieldsFor(row)) }))
-    .sort((a, b) => b.score - a.score)
+    .map((row) => {
+      const fields = fieldsFor(row);
+      const relevance = score(normalized, terms, fields);
+      const recordingMatch =
+        Number(Boolean(artist) && normalize(fields.artist ?? '') === artist) *
+          2 +
+        Number(Boolean(album) && normalize(fields.album ?? '') === album);
+      const group = ties
+        ? JSON.stringify([ties.sourceFor(row), relevance, recordingMatch])
+        : '';
+      const position = sourcePositions.get(group) ?? 0;
+      sourcePositions.set(group, position + 1);
+      return { row, relevance, recordingMatch, position };
+    })
+    .sort(
+      (a, b) =>
+        b.relevance - a.relevance ||
+        b.recordingMatch - a.recordingMatch ||
+        a.position - b.position,
+    )
     .map(({ row }) => row);
 }

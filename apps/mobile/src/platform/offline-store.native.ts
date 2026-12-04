@@ -36,7 +36,38 @@ function retire(account: string, file: string) {
 const key = (account: string, song: string) => JSON.stringify([account, song]);
 const fileFor = (file: string) => new File(root, file);
 const reserve = 100 * 1024 * 1024;
-let tail = Promise.resolve();
+const pending = new Map<string, Promise<void>>();
+const downloadLimit = 3;
+let activeDownloads = 0;
+const waiting: (() => void)[] = [];
+
+function scheduleDownload(signal: AbortSignal, run: () => Promise<void>) {
+  if (signal.aborted) return run();
+  return new Promise<void>((resolve, reject) => {
+    const cancelQueued = () => {
+      const index = waiting.indexOf(start);
+      if (index < 0) return;
+      waiting.splice(index, 1);
+      // The cancelled job still removes its persisted attempt.
+      run().then(resolve, reject);
+    };
+    const start = () => {
+      signal.removeEventListener('abort', cancelQueued);
+      activeDownloads++;
+      void run()
+        .then(resolve, reject)
+        .finally(() => {
+          activeDownloads--;
+          waiting.shift()?.();
+        });
+    };
+    if (activeDownloads < downloadLimit) start();
+    else {
+      waiting.push(start);
+      signal.addEventListener('abort', cancelQueued, { once: true });
+    }
+  });
+}
 async function initialize() {
   copies.clear();
   root.create({ intermediates: true, idempotent: true });
@@ -111,6 +142,16 @@ function database() {
   }));
 }
 
+async function forgetAttempt(account: string, song: string) {
+  const db = await database();
+  if (!jobs.has(key(account, song)))
+    await db.runAsync(
+      'DELETE FROM attempts WHERE account = ? AND song = ?',
+      account,
+      song,
+    );
+}
+
 export const offlineStore = {
   async list(account: string): Promise<Download[]> {
     const db = await database();
@@ -164,7 +205,13 @@ export const offlineStore = {
       return Promise.resolve();
     const id = key(account, song.id);
     const existing = jobs.get(id);
-    if (existing && existing.transfer.state !== 'failed') return existing.done!;
+    if (
+      existing &&
+      existing.transfer.state !== 'failed' &&
+      !existing.controller.signal.aborted
+    )
+      return existing.done!;
+    const preceding = pending.get(id);
     const controller = new AbortController();
     const job = {
       controller,
@@ -174,31 +221,26 @@ export const offlineStore = {
     const cancel = () => controller.abort('cancelled');
     options?.signal?.addEventListener('abort', cancel, { once: true });
     jobs.set(id, job);
-    const registration = database()
-      .then(async (db) => {
-        if (!closed.has(account) && !controller.signal.aborted)
-          await db.runAsync(
-            'INSERT OR REPLACE INTO attempts VALUES (?, ?, ?)',
-            account,
-            song.id,
-            JSON.stringify(song),
-          );
-        return true;
-      })
-      .catch(() => false);
-    job.done = tail.then(async () => {
-      if (!(await registration)) {
-        job.transfer.state = 'failed';
-        return;
-      }
+    const register = async () => {
       const db = await database();
-      if (closed.has(account) || controller.signal.aborted) {
-        if (jobs.get(id) === job) jobs.delete(id);
+      if (!closed.has(account) && !controller.signal.aborted)
         await db.runAsync(
-          'DELETE FROM attempts WHERE account = ? AND song = ?',
+          'INSERT OR REPLACE INTO attempts VALUES (?, ?, ?)',
           account,
           song.id,
+          JSON.stringify(song),
         );
+      return db;
+    };
+    // Finish old same-song writes before replacing its attempt or media.
+    const registration = (
+      preceding ? preceding.then(register) : register()
+    ).catch(() => undefined);
+    const run = async () => {
+      const db = await registration;
+      if (controller.signal.aborted || closed.has(account)) return;
+      if (!db) {
+        job.transfer.state = 'failed';
         return;
       }
       const file = Crypto.randomUUID();
@@ -301,54 +343,46 @@ export const offlineStore = {
         controller.abort();
         if (partial.exists) partial.delete();
         if (published?.exists) published.delete();
-        if (controller.signal.reason === 'cancelled' || closed.has(account)) {
-          if (jobs.get(id) === job) jobs.delete(id);
-        } else {
+        if (controller.signal.reason !== 'cancelled' && !closed.has(account)) {
           job.transfer.state = 'failed';
           if (lowSpace) job.transfer.lowSpace = true;
           if (controller.signal.reason === 'network')
             job.transfer.blockedByNetwork = true;
         }
-        if (
-          (controller.signal.reason === 'cancelled' || closed.has(account)) &&
-          (!jobs.has(id) || jobs.get(id) === job)
-        )
-          await db.runAsync(
-            'DELETE FROM attempts WHERE account = ? AND song = ?',
-            account,
-            song.id,
-          );
         // Never expose fetch errors: native errors may include the authenticated URL.
       } finally {
         stopWatching?.();
         clearTimeout(timer!);
       }
-    });
-    tail = job.done
+    };
+    const start = () => scheduleDownload(controller.signal, run);
+    const work = preceding ? preceding.then(start) : start();
+    const done = work
       .catch(() => {
         job.transfer.state = 'failed';
       })
-      .finally(() => options?.signal?.removeEventListener('abort', cancel));
-    job.done = tail;
-    return tail;
+      .finally(async () => {
+        options?.signal?.removeEventListener('abort', cancel);
+        if (controller.signal.reason === 'cancelled' || closed.has(account)) {
+          if (jobs.get(id) === job) jobs.delete(id);
+          if (!jobs.has(id))
+            await forgetAttempt(account, song.id).catch(() => undefined);
+        }
+        if (pending.get(id) === done) pending.delete(id);
+      });
+    job.done = done;
+    pending.set(id, done);
+    return done;
   },
   cancel(account: string, song: string) {
     const id = key(account, song);
     jobs.get(id)?.controller.abort('cancelled');
     jobs.delete(id);
-    void database()
-      .then((db) => {
-        if (!jobs.has(id))
-          return db.runAsync(
-            'DELETE FROM attempts WHERE account = ? AND song = ?',
-            account,
-            song,
-          );
-      })
-      .catch(() => undefined);
+    if (!pending.has(id))
+      void forgetAttempt(account, song).catch(() => undefined);
   },
   async remove(account: string, song: string) {
-    const running = jobs.get(key(account, song))?.done;
+    const running = pending.get(key(account, song));
     this.cancel(account, song);
     await running?.catch(() => undefined);
     const db = await database();
@@ -367,7 +401,11 @@ export const offlineStore = {
     for (const [id, job] of jobs)
       if ((JSON.parse(id) as string[])[0] === account)
         job.controller.abort('cancelled');
-    await tail;
+    await Promise.all(
+      [...pending]
+        .filter(([id]) => (JSON.parse(id) as string[])[0] === account)
+        .map(([, done]) => done),
+    );
     const db = await database();
     for (const [id, copy] of copies)
       if ((JSON.parse(id) as string[])[0] === account) {

@@ -15,7 +15,7 @@ export function ActionDrawer({
   onClose,
   label,
 }: {
-  children: (close: () => void) => ReactNode;
+  children: (close: (afterClose?: () => void) => void) => ReactNode;
   onClose: () => void;
   label: string;
 }) {
@@ -47,7 +47,7 @@ export function ActionDrawer({
     ]).start();
   }
 
-  function close() {
+  function close(afterClose?: () => void) {
     if (closing.current) return;
     closing.current = true;
     Animated.parallel([
@@ -62,7 +62,10 @@ export function ActionDrawer({
         useNativeDriver: true,
       }),
     ]).start(({ finished }) => {
-      if (finished) onClose();
+      if (finished) {
+        onClose();
+        afterClose?.();
+      }
     });
   }
 
@@ -71,7 +74,7 @@ export function ActionDrawer({
       transparent
       animationType="none"
       onShow={open}
-      onRequestClose={close}
+      onRequestClose={() => close()}
     >
       <View className="flex-1 justify-end">
         <Animated.View
@@ -82,7 +85,7 @@ export function ActionDrawer({
             className="flex-1"
             accessibilityRole="button"
             accessibilityLabel={`Dismiss ${label}`}
-            onPress={close}
+            onPress={() => close()}
           />
         </Animated.View>
         <Animated.View

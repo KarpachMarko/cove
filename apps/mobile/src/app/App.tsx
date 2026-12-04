@@ -19,7 +19,6 @@ import { SessionProvider, useSession } from './session';
 import { Navigation } from './navigation';
 import { ConnectionScreen } from '../features/connection/connection-screen';
 import { PlaybackProvider } from '../features/playback/playback-provider';
-import { SongActionsProvider } from '../features/playback/song-actions';
 function AuthenticatedApp() {
   // A new account gets a new cache. Late responses from a disconnected account
   // can only reach its discarded QueryClient, never a later session.
@@ -36,9 +35,7 @@ function AuthenticatedApp() {
       <DownloadsReady>
         <AutoDownloads />
         <PlaybackProvider>
-          <SongActionsProvider>
-            <Navigation />
-          </SongActionsProvider>
+          <Navigation />
         </PlaybackProvider>
       </DownloadsReady>
     </QueryClientProvider>

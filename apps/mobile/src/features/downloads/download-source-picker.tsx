@@ -1,3 +1,7 @@
+import {
+  fetchMore,
+  PaginationFooter,
+} from '../../components/ui/pagination-footer';
 import { useEffect, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +10,7 @@ import { useServices } from '../../app/session';
 import { FlatList, View } from 'react-native';
 import { Check, Plus } from 'lucide-react-native';
 import { useAlbums, useArtists, usePlaylists } from '../library/queries';
-import { IconButton, Button } from '../../components/ui/button';
+import { IconButton } from '../../components/ui/button';
 import {
   Loading,
   Notice,
@@ -58,6 +62,7 @@ export function DownloadSourcePicker({
       : (kind === 'artist' ? artists.data : playlists.data)?.filter((item) =>
           item.name.toLowerCase().includes(filter.toLowerCase()),
         );
+  const more = kind === 'album' && !searchingAlbums ? albums : undefined;
   const preferences = settings.data;
   const plural = kind === 'artist' ? 'artists' : `${kind}s`;
   return (
@@ -65,6 +70,8 @@ export function DownloadSourcePicker({
       <FlatList<Pick<DownloadSource, 'id' | 'name'> & { artist?: string }>
         data={items ?? []}
         keyboardShouldPersistTaps="handled"
+        onEndReached={() => fetchMore(more)}
+        onEndReachedThreshold={0.25}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
           <>
@@ -143,19 +150,10 @@ export function DownloadSourcePicker({
           );
         }}
         ListFooterComponent={
-          kind === 'album' && !searchingAlbums && albums.hasNextPage ? (
-            <View className="px-5 py-3">
-              <Button
-                variant="secondary"
-                loading={albums.isFetchingNextPage}
-                onPress={() => {
-                  void albums.fetchNextPage();
-                }}
-              >
-                Load more albums
-              </Button>
-            </View>
-          ) : undefined
+          <PaginationFooter
+            page={more}
+            errorTitle="Could not load more albums"
+          />
         }
       />
     </Screen>

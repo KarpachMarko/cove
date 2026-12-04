@@ -1,8 +1,9 @@
-import type { ProviderAlbum, ProviderArtist } from '@cove/core';
+import type { ProviderAlbum, ProviderArtist, Song } from '@cove/core';
 
 export type RootStackParams = {
   Home: undefined;
   Downloaded: undefined;
+  ReplaceSong: { song: Song };
   AutoDownloads: undefined;
   DownloadSources: { kind: 'album' | 'artist' | 'playlist' };
   Collection: {

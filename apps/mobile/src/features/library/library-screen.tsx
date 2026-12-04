@@ -1,6 +1,11 @@
 import { useSongActions } from '../playback/song-actions';
 import { MediaLabel, useMediaLinks } from './media-links';
-import { FlatList, View } from 'react-native';
+import {
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Pressable } from '../../components/ui/pressable';
 import {
   Download,
@@ -40,77 +45,74 @@ export function LibraryScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const albums = useAlbums();
+  const { width } = useWindowDimensions();
+  const columns = Math.max(2, Math.floor((width - 26) / 160));
   const { library } = useServices();
   const recent = albums.data?.pages[0]?.slice(0, 12) ?? [];
   return (
     <Screen>
-      <FlatList
-        data={recent}
-        numColumns={2}
-        keyExtractor={(album) => album.id}
-        columnWrapperStyle={{ columnGap: 14, paddingHorizontal: 20 }}
-        refreshing={albums.isRefetching}
-        onRefresh={() => {
-          void albums.refetch();
-        }}
-        ListHeaderComponent={
-          <>
-            <PageHeading
-              title="Library"
-              action={
-                <IconButton
-                  icon={CircleUserRound}
-                  label="Settings"
-                  onPress={() => navigation.navigate('Connections')}
-                />
-              }
-            />
-            <View className="px-5">
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => navigation.navigate('Downloaded')}
-                className="min-h-14 flex-row items-center gap-4 border-b border-line py-2"
-              >
-                <Download size={25} color={colors.primary} />
-                <Text className="flex-1 text-xl">Downloaded</Text>
-                <ChevronRight color={colors.muted} size={19} />
-              </Pressable>
-              {collections.map(({ kind, title, icon: Icon }) => (
-                <Pressable
-                  key={kind}
-                  onPress={() =>
-                    navigation.navigate('Collection', { kind, title })
-                  }
-                  accessibilityRole="button"
-                  className="min-h-14 flex-row items-center gap-4 border-b border-line py-2"
-                >
-                  <Icon size={25} color={colors.primary} />
-                  <Text className="flex-1 text-xl">{title}</Text>
-                  <ChevronRight color={colors.muted} size={19} />
-                </Pressable>
-              ))}
-            </View>
-            <View className="flex-row items-center justify-between px-5 pb-2 pt-4">
-              <Text variant="heading" accessibilityRole="header">
-                Recently added
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="See all recently added albums"
-                onPress={() =>
-                  navigation.navigate('Collection', {
-                    kind: 'albums',
-                    title: 'Albums',
-                  })
-                }
-                className="min-h-12 justify-center pl-3"
-              >
-                <Text className="text-primary">See all</Text>
-              </Pressable>
-            </View>
-          </>
+      <ScrollView
+        refreshControl={
+          <RefreshControl
+            refreshing={albums.isRefetching}
+            onRefresh={() => {
+              void albums.refetch();
+            }}
+          />
         }
-        ListEmptyComponent={
+      >
+        <PageHeading
+          title="Library"
+          action={
+            <IconButton
+              icon={CircleUserRound}
+              label="Settings"
+              onPress={() => navigation.navigate('Connections')}
+            />
+          }
+        />
+        <View className="px-5">
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.navigate('Downloaded')}
+            className="min-h-14 flex-row items-center gap-4 border-b border-line py-2"
+          >
+            <Download size={25} color={colors.primary} />
+            <Text className="flex-1 text-xl">Downloaded</Text>
+            <ChevronRight color={colors.muted} size={19} />
+          </Pressable>
+          {collections.map(({ kind, title, icon: Icon }) => (
+            <Pressable
+              key={kind}
+              onPress={() => navigation.navigate('Collection', { kind, title })}
+              accessibilityRole="button"
+              className="min-h-14 flex-row items-center gap-4 border-b border-line py-2"
+            >
+              <Icon size={25} color={colors.primary} />
+              <Text className="flex-1 text-xl">{title}</Text>
+              <ChevronRight color={colors.muted} size={19} />
+            </Pressable>
+          ))}
+        </View>
+        <View className="flex-row items-center justify-between px-5 pb-2 pt-4">
+          <Text variant="heading" accessibilityRole="header">
+            Recently added
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="See all recently added albums"
+            onPress={() =>
+              navigation.navigate('Collection', {
+                kind: 'albums',
+                title: 'Albums',
+              })
+            }
+            className="min-h-12 justify-center pl-3"
+          >
+            <Text className="text-primary">See all</Text>
+          </Pressable>
+        </View>
+        {recent.length === 0 ? (
           albums.isPending ? (
             <Loading />
           ) : albums.isError ? (
@@ -124,40 +126,53 @@ export function LibraryScreen() {
           ) : (
             <Notice title="No albums yet" />
           )
-        }
-        renderItem={({ item }) => (
-          <View className="w-1/2 shrink pb-5">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${item.name} by ${item.artist}`}
-              onLongPress={() => openActions({ album: item })}
-              accessibilityActions={[
-                { name: 'longpress', label: 'Album actions' },
-              ]}
-              onAccessibilityAction={({ nativeEvent }) => {
-                if (nativeEvent.actionName === 'longpress')
-                  openActions({ album: item });
-              }}
-              onPress={() =>
-                navigation.navigate('Album', { id: item.id, title: item.name })
-              }
-              className="gap-1"
-            >
-              <Artwork uri={library.artwork(item.coverArt, 480)} size="large" />
-              <Text variant="label" numberOfLines={1}>
-                {item.name}
-              </Text>
-            </Pressable>
-            <MediaLabel
-              variant="caption"
-              numberOfLines={1}
-              onPress={links.libraryArtist(item.artist, item.artistId)}
-            >
-              {item.artist}
-            </MediaLabel>
+        ) : (
+          <View className="flex-row flex-wrap px-[13px]">
+            {recent.map((item) => (
+              <View
+                key={item.id}
+                className="px-[7px] pb-5"
+                style={{ width: `${100 / columns}%` }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.name} by ${item.artist}`}
+                  onLongPress={() => openActions({ album: item })}
+                  accessibilityActions={[
+                    { name: 'longpress', label: 'Album actions' },
+                  ]}
+                  onAccessibilityAction={({ nativeEvent }) => {
+                    if (nativeEvent.actionName === 'longpress')
+                      openActions({ album: item });
+                  }}
+                  onPress={() =>
+                    navigation.navigate('Album', {
+                      id: item.id,
+                      title: item.name,
+                    })
+                  }
+                  className="gap-1"
+                >
+                  <Artwork
+                    uri={library.artwork(item.coverArt, 480)}
+                    size="large"
+                  />
+                  <Text variant="label" numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                </Pressable>
+                <MediaLabel
+                  variant="caption"
+                  numberOfLines={1}
+                  onPress={links.libraryArtist(item.artist, item.artistId)}
+                >
+                  {item.artist}
+                </MediaLabel>
+              </View>
+            ))}
           </View>
         )}
-      />
+      </ScrollView>
     </Screen>
   );
 }

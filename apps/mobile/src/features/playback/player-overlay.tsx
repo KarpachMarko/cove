@@ -7,6 +7,8 @@ import {
   useState,
 } from 'react';
 import type { PropsWithChildren } from 'react';
+import type { QueueSong, Song } from '@cove/core';
+import { SongActionsProvider } from './song-actions';
 import { BackHandler, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -27,8 +29,29 @@ import { LyricsScreen } from './lyrics-screen';
 import { useTrackSwipe } from './track-gestures';
 import { QueueScreen } from './queue-screen';
 import { usePlaybackQueue } from './playback-provider';
+import type { AudioStatus } from '../../platform/audio.types';
 
 type PlayerPanel = 'player' | 'queue' | 'lyrics';
+
+export type PlayerPreview = {
+  song: QueueSong;
+  status: AudioStatus;
+  loading: boolean;
+  error?: string;
+  toggle: () => void;
+  seek: (seconds: number) => void;
+};
+
+const PlayerPreviewContext = createContext<{
+  preview?: PlayerPreview;
+  setPreview: (preview: PlayerPreview | undefined) => void;
+} | null>(null);
+
+export function usePlayerPreview() {
+  const value = useContext(PlayerPreviewContext);
+  if (!value) throw new Error('Player overlay is missing.');
+  return value;
+}
 
 const PlayerPresentation = createContext<{
   open: (panel?: PlayerPanel) => void;
@@ -45,8 +68,14 @@ const spring = {
   reduceMotion: ReduceMotion.System,
 };
 
-export function PlayerOverlay({ children }: PropsWithChildren) {
+export function PlayerOverlay({
+  children,
+  onReplaceSong,
+}: PropsWithChildren<{ onReplaceSong: (song: Song) => void }>) {
   const { current } = usePlaybackQueue();
+  const [preview, setPreview] = useState<PlayerPreview>();
+  const previewContext = useMemo(() => ({ preview, setPreview }), [preview]);
+  const previewing = Boolean(preview);
   const [expanded, setExpanded] = useState(false);
   const [panel, setPanel] = useState<PlayerPanel>('player');
   const showQueue = useCallback(() => setPanel('queue'), []);
@@ -74,13 +103,17 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
-        if (panel !== 'player') setPanel('player');
+        if (!previewing && panel !== 'player') setPanel('player');
         else close();
         return true;
       },
     );
     return () => subscription.remove();
-  }, [close, expanded, panel]);
+  }, [close, expanded, panel, previewing]);
+
+  useEffect(() => {
+    if (expanded && !current && !preview) close();
+  }, [close, current, expanded, preview]);
 
   const createDismiss = useCallback(
     () =>
@@ -113,7 +146,6 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
     [dismissOrigin, height, position],
   );
   const dismiss = useMemo(() => createDismiss(), [createDismiss]);
-  const dismissArtwork = useMemo(() => createDismiss(), [createDismiss]);
 
   return (
     <PlayerPresentation.Provider
@@ -123,91 +155,110 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
         height,
         frame,
         open(nextPanel = 'player') {
-          setPanel(nextPanel);
+          setPanel(preview ? 'player' : nextPanel);
           setExpanded(true);
           position.set(withSpring(0, spring));
         },
       }}
     >
-      <Animated.View
-        ref={frame}
-        className="flex-1 overflow-hidden"
-        onLayout={({ nativeEvent }) => {
-          const nextHeight = nativeEvent.layout.height;
-          if (!expanded) position.set(nextHeight);
-          height.set(nextHeight);
-        }}
-      >
-        <View
-          className="flex-1"
-          importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-          accessibilityElementsHidden={expanded}
+      <PlayerPreviewContext.Provider value={previewContext}>
+        <SongActionsProvider
+          onReplaceSong={(song) => {
+            if (expanded) close();
+            onReplaceSong(song);
+          }}
         >
-          {children}
-        </View>
-        {current && (
           <Animated.View
-            pointerEvents={expanded ? 'auto' : 'none'}
-            accessibilityViewIsModal={expanded}
-            accessibilityElementsHidden={!expanded}
-            importantForAccessibility={expanded ? 'yes' : 'no-hide-descendants'}
-            className="absolute inset-0 bg-background"
-            style={panelStyle}
+            ref={frame}
+            className="flex-1 overflow-hidden"
+            onLayout={({ nativeEvent }) => {
+              const nextHeight = nativeEvent.layout.height;
+              if (!expanded) position.set(nextHeight);
+              height.set(nextHeight);
+            }}
           >
-            <SafeAreaView edges={['bottom']} className="flex-1">
-              {panel === 'queue' ? (
-                <QueueScreen onBack={() => setPanel('player')} />
-              ) : panel === 'lyrics' ? (
-                <LyricsScreen onBack={() => setPanel('player')} />
-              ) : (
-                <>
-                  <GestureDetector gesture={dismiss}>
-                    <View
-                      collapsable={false}
-                      className="min-h-14 flex-row items-center justify-between px-3"
-                    >
-                      <IconButton
-                        icon={ChevronDown}
-                        label="Close player"
-                        onPress={close}
+            <View
+              className="flex-1"
+              importantForAccessibility={
+                expanded ? 'no-hide-descendants' : 'auto'
+              }
+              accessibilityElementsHidden={expanded}
+            >
+              {children}
+            </View>
+            {(preview || current) && (
+              <Animated.View
+                pointerEvents={expanded ? 'auto' : 'none'}
+                accessibilityViewIsModal={expanded}
+                accessibilityElementsHidden={!expanded}
+                importantForAccessibility={
+                  expanded ? 'yes' : 'no-hide-descendants'
+                }
+                className="absolute inset-0 bg-background"
+                style={panelStyle}
+              >
+                <SafeAreaView edges={['bottom']} className="flex-1">
+                  {!preview && panel === 'queue' ? (
+                    <QueueScreen onBack={() => setPanel('player')} />
+                  ) : !preview && panel === 'lyrics' ? (
+                    <LyricsScreen onBack={() => setPanel('player')} />
+                  ) : (
+                    <>
+                      <GestureDetector gesture={dismiss}>
+                        <View
+                          collapsable={false}
+                          className="min-h-14 flex-row items-center justify-between px-3"
+                        >
+                          <IconButton
+                            icon={ChevronDown}
+                            label="Close player"
+                            onPress={close}
+                          />
+                          <View
+                            pointerEvents="none"
+                            className="absolute inset-0 items-center justify-center"
+                          >
+                            <View className="h-1 w-9 rounded-full bg-line" />
+                          </View>
+                          {!preview && (
+                            <View className="flex-row items-center">
+                              <IconButton
+                                icon={Mic2}
+                                label="View lyrics"
+                                onPress={() => setPanel('lyrics')}
+                              />
+                              <IconButton
+                                icon={ListMusic}
+                                label="View queue"
+                                onPress={showQueue}
+                              />
+                            </View>
+                          )}
+                        </View>
+                      </GestureDetector>
+                      <PlayerScreen
+                        expanded={expanded}
+                        preview={preview}
+                        createDismiss={createDismiss}
+                        onShowQueue={showQueue}
+                        onNavigate={close}
                       />
-                      <View
-                        pointerEvents="none"
-                        className="absolute inset-0 items-center justify-center"
-                      >
-                        <View className="h-1 w-9 rounded-full bg-line" />
-                      </View>
-                      <View className="flex-row items-center">
-                        <IconButton
-                          icon={Mic2}
-                          label="View lyrics"
-                          onPress={() => setPanel('lyrics')}
-                        />
-                        <IconButton
-                          icon={ListMusic}
-                          label="View queue"
-                          onPress={showQueue}
-                        />
-                      </View>
-                    </View>
-                  </GestureDetector>
-                  <PlayerScreen
-                    expanded={expanded}
-                    dismissArtwork={dismissArtwork}
-                    onShowQueue={showQueue}
-                    onNavigate={close}
-                  />
-                </>
-              )}
-            </SafeAreaView>
+                    </>
+                  )}
+                </SafeAreaView>
+              </Animated.View>
+            )}
           </Animated.View>
-        )}
-      </Animated.View>
+        </SongActionsProvider>
+      </PlayerPreviewContext.Provider>
     </PlayerPresentation.Provider>
   );
 }
 
-export function MiniPlayerGesture({ children }: PropsWithChildren) {
+export function MiniPlayerGesture({
+  children,
+  preview,
+}: PropsWithChildren<{ preview?: boolean }>) {
   const presentation = useContext(PlayerPresentation);
   if (!presentation) throw new Error('Player overlay is missing.');
   const { expand, position, height, frame } = presentation;
@@ -249,8 +300,8 @@ export function MiniPlayerGesture({ children }: PropsWithChildren) {
     [bar, expand, frame, height, origin, position],
   );
   const gestures = useMemo(
-    () => Gesture.Race(pan, expandPan),
-    [pan, expandPan],
+    () => (preview ? expandPan : Gesture.Race(pan, expandPan)),
+    [pan, expandPan, preview],
   );
   return (
     <GestureDetector gesture={gestures}>
