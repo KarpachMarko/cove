@@ -1,9 +1,13 @@
+import * as Crypto from 'expo-crypto';
+import { offlineStore } from '../platform/offline-store';
 import { createContext, useContext, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavidromeClient, ZenSyncClient } from '@cove/core';
 import type { Session } from '@cove/core';
 import { credentials } from '../platform/credentials';
+import { playbackStorage } from '../platform/playback-storage';
+import { playbackScope } from '../features/playback/checkpoint-scope';
 import { Loading, Notice, Screen } from '../components/ui/screen';
 
 type SessionContextValue = {
@@ -19,20 +23,40 @@ export function SessionProvider({ children }: PropsWithChildren) {
   >();
   const restored = useQuery({
     queryKey: ['credentials'],
-    queryFn: () => credentials.load(),
+    queryFn: async () => {
+      const saved = await credentials.load();
+      if (!saved || saved.accountId) return saved;
+      const upgraded = { ...saved, accountId: Crypto.randomUUID() };
+      await credentials.save(upgraded);
+      return upgraded;
+    },
+    networkMode: 'always',
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,
   });
   const save = useMutation({
+    networkMode: 'always',
     mutationFn: async (value: Session) => {
-      await credentials.save(value);
-      setSessionOverride(value);
+      const next = {
+        ...value,
+        accountId: value.accountId ?? Crypto.randomUUID(),
+      };
+      await credentials.save(next);
+      setSessionOverride(next);
     },
   });
   const clear = useMutation({
+    networkMode: 'always',
     mutationFn: async () => {
+      const current =
+        sessionOverride === undefined ? restored.data : sessionOverride;
+      if (current?.accountId) await offlineStore.clear(current.accountId);
       await credentials.clear();
+      if (current)
+        await playbackStorage
+          .clear(playbackScope(current.navidrome))
+          .catch(() => undefined);
       await queryClient.cancelQueries({
         predicate: (query) => query.queryKey[0] !== 'credentials',
       });
@@ -86,13 +110,20 @@ export function useSession() {
 }
 export function useServices() {
   const { session } = useSession();
-  return useMemo(() => {
-    if (!session) throw new Error('A connected session is required.');
-    return {
-      providerKey:
-        session.zensync?.id ?? session.zensync?.url ?? 'disconnected',
-      library: new NavidromeClient(session.navidrome),
-      providers: session.zensync ? new ZenSyncClient(session.zensync) : null,
-    };
-  }, [session]);
+  const navidrome = session?.navidrome;
+  const zensync = session?.zensync;
+  const library = useMemo(
+    () => (navidrome ? new NavidromeClient(navidrome) : null),
+    [navidrome],
+  );
+  const providers = useMemo(
+    () => (zensync ? new ZenSyncClient(zensync) : null),
+    [zensync],
+  );
+  if (!library) throw new Error('A connected session is required.');
+  return {
+    library,
+    providers,
+    providerKey: zensync?.id ?? zensync?.url ?? 'disconnected',
+  };
 }

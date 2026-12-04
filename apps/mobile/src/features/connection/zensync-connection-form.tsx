@@ -59,7 +59,7 @@ export function ZenSyncConnectionForm() {
     <View className="gap-5">
       <Text variant="heading">ZenSync</Text>
       <Text variant="caption">
-        Update discovery without disconnecting your music library.
+        To play provider songs, use an API key with the stream:read scope.
       </Text>
       <form.Field name="url">
         {(field) => (

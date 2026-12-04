@@ -2,6 +2,7 @@ import type { ExpoConfig } from 'expo/config';
 const config: ExpoConfig = {
   name: 'Cove',
   slug: 'cove',
+  icon: './assets/icon.png',
   scheme: 'cove',
   version: '0.1.0',
   platforms: ['ios', 'android'],
@@ -10,6 +11,11 @@ const config: ExpoConfig = {
   ios: { bundleIdentifier: 'app.cove.music', supportsTablet: true },
   android: {
     package: 'app.cove.music',
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundImage: './assets/adaptive-background.png',
+      backgroundColor: '#f13c66',
+    },
     blockedPermissions: [
       'android.permission.RECORD_AUDIO',
       'android.permission.READ_EXTERNAL_STORAGE',
@@ -17,8 +23,11 @@ const config: ExpoConfig = {
     ],
   },
   plugins: [
+    ['expo-build-properties', { android: { minSdkVersion: 31 } }],
     'expo-dev-client',
     'expo-asset',
+    'expo-sqlite',
+    './plugins/with-offline-backup.ts',
     'expo-secure-store',
     [
       'expo-audio',

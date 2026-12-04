@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable } from 'react-native';
+import { ActivityIndicator } from 'react-native';
+import { Pressable } from './pressable';
 import type { PressableProps } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Text } from './text';
@@ -26,7 +27,7 @@ export function Button({
         disabled: Boolean(disabled || loading),
         busy: loading,
       }}
-      className={`min-h-12 flex-row items-center justify-center gap-2 rounded-2xl px-4 py-3 ${variant === 'primary' ? 'bg-primary' : variant === 'secondary' ? 'bg-secondary' : ''} ${disabled || loading ? 'opacity-50' : 'active:opacity-70'} ${className}`}
+      className={`min-h-12 flex-row items-center justify-center gap-2 rounded-2xl px-4 py-3 ${variant === 'primary' ? 'bg-primary' : variant === 'secondary' ? 'bg-blush' : ''} ${disabled || loading ? 'opacity-50' : ''} ${className}`}
     >
       {loading && (
         <ActivityIndicator
@@ -44,10 +45,19 @@ export function Button({
 export function IconButton({
   icon: Icon,
   label,
+  tint = colors.primary,
+  size = 24,
   disabled,
+  loading,
   accessibilityState,
   ...props
-}: Omit<PressableProps, 'children'> & { icon: LucideIcon; label: string }) {
+}: Omit<PressableProps, 'children'> & {
+  icon: LucideIcon;
+  label: string;
+  tint?: string;
+  size?: number;
+  loading?: boolean;
+}) {
   return (
     <Pressable
       {...props}
@@ -57,10 +67,15 @@ export function IconButton({
       accessibilityState={{
         ...accessibilityState,
         disabled: Boolean(disabled),
+        busy: loading,
       }}
-      className={`min-h-12 min-w-12 items-center justify-center rounded-full active:bg-secondary ${disabled ? 'opacity-30' : ''}`}
+      className={`min-h-12 min-w-12 items-center justify-center rounded-full ${disabled ? 'opacity-30' : ''}`}
     >
-      <Icon size={24} color={colors.primary} />
+      {loading ? (
+        <ActivityIndicator color={tint} />
+      ) : (
+        <Icon size={size} color={tint} />
+      )}
     </Pressable>
   );
 }

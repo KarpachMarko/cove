@@ -1,6 +1,6 @@
 # Cove
 
-A React Native music client for iPhone and Android: browse and stream your **Navidrome** collection, manage a listening queue, reorder playlists, and search **ZenSync** providers. The starting UI follows the Familiar design with Cove's pink palette.
+A React Native music client for iPhone and Android 12 or later: browse and stream your **Navidrome** collection, manage a listening queue, reorder playlists, and search **ZenSync** providers. The starting UI follows the Familiar design with Cove's pink palette.
 
 ## Development
 
@@ -17,7 +17,15 @@ The first two commands generate the native project locally. Run on a connected d
 
 For the installed Linux toolchain, USB pairing, and physical-device commands, see [Android device development](docs/android-development.md).
 
-In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` and `requests:create` scopes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, and `requests:create` for library requests. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+
+## Offline listening
+
+Use a library song’s three-dot menu → **Download**, then open **Library → Downloaded** to play or shuffle saved songs without a connection. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Keep Cove open while downloading; interrupted transfers can be retried after restart. Disconnecting removes that account’s downloads.
+
+Downloads require a rebuilt native app with Expo SQLite. Removed/replaced files are reclaimed on the next launch so tracks already loaded in a queue can finish playing. Provider tracks must first be added to Navidrome. Offline artwork and native background transfers are still pending.
+
+Open an album’s three-dot menu or press and hold an album in the library to download it or add its tracks to the queue or a playlist. Use **Settings → Automatic downloads** to choose an allowed network and download the whole library or selected albums, artists, and playlists while Cove is open. The default allows unmetered Wi-Fi or Ethernet. Removing a selection keeps copies already on the device.
 
 ## Structure
 

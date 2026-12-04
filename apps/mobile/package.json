@@ -10,6 +10,15 @@
     "typecheck": "tsc --noEmit",
     "export": "expo export --platform all"
   },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-audio"
+        ]
+      }
+    }
+  },
   "dependencies": {
     "@cove/core": "workspace:*",
     "@react-native-community/netinfo": "12.0.1",
@@ -19,12 +28,15 @@
     "@react-navigation/native-stack": "^7.0.0",
     "@tanstack/react-form": "^1.33.5",
     "@tanstack/react-query": "^5.90.0",
-    "expo": "~58.0.25",
+    "expo": "~58.1.1",
     "expo-asset": "~58.0.21",
     "expo-audio": "~58.0.12",
-    "expo-crypto": "~58.0.8",
-    "expo-dev-client": "~58.0.20",
+    "expo-build-properties": "~58.0.12",
+    "expo-crypto": "~58.0.9",
+    "expo-dev-client": "~58.0.22",
+    "expo-file-system": "~58.0.16",
     "expo-secure-store": "~58.0.3",
+    "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "lucide-react-native": "^0.577.0",
     "nativewind": "4.2.7",
@@ -32,6 +44,7 @@
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-css-interop": "0.2.7",
+    "react-native-gesture-handler": "~3.3.0",
     "react-native-keyboard-controller": "1.22.7",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
@@ -41,6 +54,7 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@babel/plugin-transform-react-jsx": "7.29.7",
     "@types/react": "~19.3.0",
     "babel-preset-expo": "~58.0.7",
     "tailwindcss": "~3.4.17"

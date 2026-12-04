@@ -1,39 +1,114 @@
 import { z } from 'zod';
-import type { ProviderName, ProviderTrack, Session } from '../models';
+import { providerNameSchema } from '../models';
+import type {
+  ProviderAlbum,
+  ProviderArtist,
+  ProviderName,
+  ProviderTrack,
+  Session,
+} from '../models';
 import { jsonRequest, ServiceError } from './http';
 import type { Fetch } from './http';
 
 const trackSchema = z
   .object({
-    provider: z.enum(['deezer', 'lossless']).optional(),
+    provider: providerNameSchema.optional(),
     source: z.string().optional(),
+    readable: z.boolean().nullish(),
     id: z.number(),
     title: z.string(),
     title_version: z.string().optional(),
     duration: z.number(),
-    artist: z.object({ name: z.string() }),
-    album: z.object({ title: z.string(), cover_medium: z.string().optional() }),
+    artist: z.object({ name: z.string(), id: z.number().nullish() }),
+    album: z.object({
+      title: z.string(),
+      cover_medium: z.string().optional(),
+      id: z.number().nullish(),
+    }),
   })
   .refine(
     (track) => track.provider !== 'lossless' || Boolean(track.source),
     'Lossless tracks require a source identity.',
   );
+const artistSchema = z.object({
+  id: z.number().int().positive(),
+  name: z.string(),
+  picture_big: z.string().optional(),
+});
+const albumSchema = z.object({
+  id: z.number().nullish(),
+  provider: providerNameSchema.optional(),
+  source: z.string().optional(),
+  sourceId: z.string().optional(),
+  title: z.string(),
+  artist: z.object({ name: z.string(), id: z.number().nullish() }),
+  artwork: z.string().optional(),
+  releaseDate: z.string().optional(),
+  releaseType: z.string().optional(),
+});
+const detailedSearchSchema = z.object({
+  tracks: z
+    .array(trackSchema)
+    .nullish()
+    .transform((tracks) => tracks ?? []),
+  albums: z
+    .array(albumSchema)
+    .nullish()
+    .transform((albums) => albums ?? []),
+  artists: z
+    .array(artistSchema)
+    .nullish()
+    .transform((artists) => artists ?? []),
+  album: albumSchema.nullish(),
+  artist: artistSchema.nullish(),
+  warnings: z.array(z.string()).optional().default([]),
+});
 const searchSchema = z.union([
   z
     .array(trackSchema)
     .nullable()
-    .transform((tracks) => ({
-      tracks: tracks ?? [],
-      warnings: [] as string[],
-    })),
-  z.object({
-    tracks: z
-      .array(trackSchema)
-      .nullable()
-      .transform((tracks) => tracks ?? []),
-    warnings: z.array(z.string()).optional().default([]),
-  }),
+    .transform((tracks) => detailedSearchSchema.parse({ tracks })),
+  detailedSearchSchema,
 ]);
+type Catalog = {
+  tracks: ProviderTrack[];
+  albums: ProviderAlbum[];
+  artists: ProviderArtist[];
+  album?: ProviderAlbum;
+  artist?: ProviderArtist;
+  warnings: string[];
+};
+function providerAlbum(
+  album: z.infer<typeof albumSchema>,
+  provider: ProviderName,
+): ProviderAlbum | undefined {
+  const name = album.provider ?? provider;
+  const id = album.sourceId ?? album.id;
+  if (!id || name === 'hitmo' || (name === 'lossless' && !album.source)) return;
+  return {
+    target:
+      name === 'lossless'
+        ? `lossless:album:${album.source}:${id}`
+        : `deezer:album:${id}`,
+    provider: name,
+    title: album.title,
+    artist: album.artist.name,
+    artistTarget:
+      name === 'deezer' && album.artist.id
+        ? `deezer:artist:${album.artist.id}`
+        : undefined,
+    artwork: album.artwork,
+    releaseDate: album.releaseDate,
+    releaseType: album.releaseType,
+  };
+}
+function providerArtist(artist: z.infer<typeof artistSchema>): ProviderArtist {
+  return {
+    target: `deezer:artist:${artist.id}`,
+    name: artist.name,
+    artwork: artist.picture_big,
+  };
+}
 
 export class ZenSyncClient {
   constructor(
@@ -50,8 +125,9 @@ export class ZenSyncClient {
     query: string,
     provider: ProviderName,
     signal?: AbortSignal,
-  ): Promise<{ tracks: ProviderTrack[]; warnings: string[] }> {
+  ): Promise<Catalog> {
     const params = new URLSearchParams({ q: query, provider, details: '1' });
+    if (provider === 'deezer') params.set('artists', '1');
     const result = await jsonRequest(
       this.fetcher,
       `${this.connection.url}/api/v2/search?${params}`,
@@ -61,6 +137,13 @@ export class ZenSyncClient {
     const seenTargets = new Set<string>();
     return {
       warnings: result.warnings,
+      albums: result.albums.flatMap((album) => {
+        const item = providerAlbum(album, provider);
+        return item ? [item] : [];
+      }),
+      artists: result.artists.map(providerArtist),
+      album: result.album ? providerAlbum(result.album, provider) : undefined,
+      artist: result.artist ? providerArtist(result.artist) : undefined,
       tracks: result.tracks
         .map((track) => {
           const source = track.provider ?? provider;
@@ -72,7 +155,7 @@ export class ZenSyncClient {
             target:
               source === 'lossless'
                 ? `lossless:track:${track.source}:${track.id}`
-                : `deezer:track:${track.id}`,
+                : `${source}:track:${track.id}`,
             provider: source,
             title:
               track.title_version &&
@@ -84,7 +167,16 @@ export class ZenSyncClient {
             artist: track.artist.name,
             album: track.album.title,
             duration: track.duration,
+            readable: track.readable ?? undefined,
             artwork: track.album.cover_medium,
+            albumTarget:
+              source === 'deezer' && track.album.id
+                ? `deezer:album:${track.album.id}`
+                : undefined,
+            artistTarget:
+              source === 'deezer' && track.artist.id
+                ? `deezer:artist:${track.artist.id}`
+                : undefined,
           };
         })
         .filter((track) => {
@@ -95,6 +187,32 @@ export class ZenSyncClient {
           return true;
         }),
     };
+  }
+  stream(track: ProviderTrack, sessionId: string) {
+    const params = new URLSearchParams({
+      target: track.target,
+      sid: sessionId,
+    });
+    return {
+      uri: `${this.connection.url}/api/v2/providers/${track.provider}/stream?${params}`,
+      headers: { Authorization: this.headers().Authorization },
+    };
+  }
+  requestDeletion(songId: string, idempotencyKey: string) {
+    return jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/v2/deletion-requests`,
+      z.object({ id: z.string() }),
+      {
+        method: 'POST',
+        headers: {
+          ...this.headers(),
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({ songId }),
+      },
+    );
   }
   requestTrack(target: string, idempotencyKey: string) {
     return jsonRequest(

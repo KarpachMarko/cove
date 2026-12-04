@@ -1,6 +1,10 @@
 export type AudioTrack = {
   uri: string;
   title: string;
+  headers?: Record<string, string>;
+};
+export type AudioMetadata = {
+  title: string;
   artist: string;
   album: string;
   artwork?: string;
@@ -12,18 +16,25 @@ export type AudioStatus = {
   playing: boolean;
   buffering: boolean;
   loaded: boolean;
+  failed: boolean;
+  finished: boolean;
 };
 export interface AudioEngine {
   prepare(): Promise<void>;
   load(tracks: readonly AudioTrack[], startIndex: number): void;
+  replaceUpcoming(currentIndex: number, tracks: readonly AudioTrack[]): boolean;
+  append(track: AudioTrack): void;
   insert(track: AudioTrack, index: number): void;
-  move(from: number, to: number): void;
+  remove(index: number): void;
+  move(track: AudioTrack, from: number, to: number): void;
   play(): void;
   pause(): void;
+  setLoop(mode: 'none' | 'all' | 'single'): void;
+  skipTo(index: number): void;
   next(): void;
   previous(): void;
   seek(seconds: number): Promise<void>;
   currentIndex(): number;
-  metadata(track: AudioTrack): void;
+  metadata(track: AudioMetadata): void;
   stop(): void;
 }

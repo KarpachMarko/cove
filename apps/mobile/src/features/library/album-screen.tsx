@@ -1,23 +1,36 @@
+import { useSongActions } from '../playback/song-actions';
+import { useCallback } from 'react';
+import type { Song } from '@cove/core';
 import { FlatList, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useServices } from '../../app/session';
-import { usePlayback } from '../playback/playback-provider';
-import { TrackRow } from '../playback/track-row';
-import { Artwork } from '../../components/ui/artwork';
-import { Button } from '../../components/ui/button';
 import {
-  Loading,
-  Notice,
-  PageHeading,
-  Screen,
-} from '../../components/ui/screen';
+  usePlaybackActions,
+  usePlaybackBusy,
+} from '../playback/playback-provider';
+import { MediaLabel, useMediaLinks } from './media-links';
+import { TrackRow } from '../playback/track-row';
+import { Text } from '../../components/ui/text';
+import { Artwork } from '../../components/ui/artwork';
+import { MoreHorizontal } from 'lucide-react-native';
+import { Button, IconButton } from '../../components/ui/button';
+import { Loading, Notice, Screen } from '../../components/ui/screen';
 export function AlbumScreen({ id }: { id: string }) {
+  const links = useMediaLinks();
+  const openActions = useSongActions();
   const { library } = useServices();
-  const playback = usePlayback();
+  const playback = usePlaybackActions();
+  const busy = usePlaybackBusy();
   const query = useQuery({
     queryKey: ['library', 'album', id],
     queryFn: ({ signal }) => library.album(id, signal),
   });
+  const playTrack = useCallback(
+    (_: Song, index: number) => {
+      if (query.data) playback.play(query.data.song, index);
+    },
+    [playback, query.data],
+  );
   if (query.isPending)
     return (
       <Screen>
@@ -44,20 +57,48 @@ export function AlbumScreen({ id }: { id: string }) {
         keyExtractor={(song, index) => `${song.id}:${index}`}
         ListHeaderComponent={
           <>
-            <View className="mx-auto w-full max-w-sm px-7 pt-4">
+            <View className="mx-auto w-full max-w-[230px] px-3">
               <Artwork
                 uri={library.artwork(album.coverArt, 800)}
                 size="large"
               />
             </View>
-            <PageHeading
-              title={album.name}
-              subtitle={`${album.artist} · ${album.song.length} songs`}
-            />
+            <View className="items-center gap-1 px-16 pb-4 pt-3">
+              <View className="absolute right-4 top-1">
+                <IconButton
+                  icon={MoreHorizontal}
+                  label={`Actions for ${album.name}`}
+                  onPress={() => openActions({ album })}
+                />
+              </View>
+              <Text
+                variant="heading"
+                accessibilityRole="header"
+                className="text-center text-2xl"
+              >
+                {album.name}
+              </Text>
+              <View className="items-center">
+                <MediaLabel
+                  className="text-center text-primary"
+                  onPress={links.libraryArtist(
+                    album.artist,
+                    album.artistId ??
+                      album.song.find(
+                        (song) => song.artist === album.artist && song.artistId,
+                      )?.artistId,
+                  )}
+                >
+                  {album.artist}
+                </MediaLabel>
+              </View>
+              <Text variant="caption">{album.song.length} songs</Text>
+            </View>
             <View className="flex-row gap-3 px-5 pb-5">
               <Button
                 className="flex-1"
-                disabled={!album.song.length || playback.busy}
+                variant="secondary"
+                disabled={!album.song.length || busy}
                 onPress={() => playback.play(album.song)}
               >
                 Play
@@ -65,7 +106,7 @@ export function AlbumScreen({ id }: { id: string }) {
               <Button
                 className="flex-1"
                 variant="secondary"
-                disabled={!album.song.length || playback.busy}
+                disabled={!album.song.length || busy}
                 onPress={() => playback.play(album.song, 0, true)}
               >
                 Shuffle
@@ -77,7 +118,9 @@ export function AlbumScreen({ id }: { id: string }) {
         renderItem={({ item, index }) => (
           <TrackRow
             song={item}
-            onPlay={() => playback.play(album.song, index)}
+            trackNumber={item.track || index + 1}
+            onPlay={playTrack}
+            playbackIndex={index}
           />
         )}
       />

@@ -1,10 +1,10 @@
-// Native API colors (navigation, icons, sliders). Tailwind tokens mirror these values.
 export const colors = {
-  background: '#fffafc',
+  background: '#ffffff',
   surface: '#ffffff',
-  foreground: '#261923',
-  muted: '#756772',
-  line: '#ebdfe5',
-  primary: '#bd2859',
-  secondary: '#f9e9ef',
+  foreground: '#19191d',
+  muted: '#64646e',
+  line: '#e7e7eb',
+  primary: '#c91c49',
+  secondary: '#f2f2f5',
+  blush: '#fbeaf0',
 } as const;

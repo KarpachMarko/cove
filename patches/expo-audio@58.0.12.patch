@@ -1,0 +1,216 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index cd195cb99ade25e2234f84ca5824fd6d01e7d936..59671aa69006b4757e2841ec39b81ac71339bf3b 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -26,7 +26,8 @@ dependencies {
+   implementation 'androidx.appcompat:appcompat:1.7.1'
+   implementation 'androidx.core:core-ktx:1.15.0'
+ 
+-  def androidxMedia3Version = "1.9.1"
++  // Include the MediaSession fix for timeline updates while the playback queue changes.
++  def androidxMedia3Version = "1.11.1"
+   implementation "androidx.media3:media3-session:$androidxMedia3Version"
+   implementation "androidx.media3:media3-exoplayer:$androidxMedia3Version"
+   implementation "androidx.media3:media3-exoplayer-dash:$androidxMedia3Version"
+diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/src/main/java/expo/modules/audio/AudioModule.kt
+index 6c81fce3dd518d3b82e3280940a001c7be84dd0a..f6449fd7896eeb7327362b141806d5beee1ed618 100644
+--- a/android/src/main/java/expo/modules/audio/AudioModule.kt
++++ b/android/src/main/java/expo/modules/audio/AudioModule.kt
+@@ -907,18 +907,7 @@ class AudioModule : Module() {
+             DefaultDataSource.Factory(context)
+           )
+           playlist.loopMode = loop
+-          playlist.setMediaItemCreator { source ->
+-            source.uri?.let { uriString ->
+-              val uri = uriString.toUri()
+-              when {
+-                isRawResource(uri) -> {
+-                  val file = getResourceName(uri, uriString)
+-                  MediaItem.fromUri(getRawResourceURI(file))
+-                }
+-                else -> MediaItem.fromUri(uri)
+-              }
+-            }
+-          }
++          playlist.setMediaSourceCreator(::createMediaItem)
+           playlist.loadInitialPlaylist()
+           playlist.onPlaybackStateChange = { isPlaying ->
+             if (!isPlaying) {
+@@ -1085,6 +1074,12 @@ class AudioModule : Module() {
+         }
+       }
+ 
++      Function("replaceUpcoming") { playlist: AudioPlaylist, currentIndex: Int, sources: List<AudioSource> ->
++        runOnMain {
++          playlist.replaceUpcoming(currentIndex, sources)
++        }
++      }
++
+       Function("clear") { playlist: AudioPlaylist ->
+         runOnMain {
+           playlist.clear()
+diff --git a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+index bf3f9c5e5535ddf5e98484310642aa73bd6ae86c..51597811b1425656c293a60cd2fd435f0595c091 100644
+--- a/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
++++ b/android/src/main/java/expo/modules/audio/AudioPlaylist.kt
+@@ -8,6 +8,7 @@ import androidx.media3.common.Player
+ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
++import androidx.media3.exoplayer.source.MediaSource
+ import androidx.media3.datasource.DataSource
+ import androidx.media3.session.MediaSession
+ import expo.modules.audio.service.AudioPlaybackServiceConnection
+@@ -51,26 +52,25 @@ class AudioPlaylist(
+   val currentTrackIndex get() = ref.currentMediaItemIndex
+   val trackCount get() = ref.mediaItemCount
+ 
+-  private var createMediaItemForSource: ((AudioSource) -> MediaItem?)? = null
++  private var createMediaSourceForSource: ((AudioSource) -> MediaSource?)? = null
+ 
+   init {
+     installPlayerListeners()
+     startUpdating()
+   }
+ 
+-  fun setMediaItemCreator(creator: (AudioSource) -> MediaItem?) {
+-    this.createMediaItemForSource = creator
++  fun setMediaSourceCreator(creator: (AudioSource) -> MediaSource?) {
++    this.createMediaSourceForSource = creator
+   }
+ 
+   fun loadInitialPlaylist() {
+     val validSources = mutableListOf<AudioSource>()
+-    sources.forEach { source ->
+-      createMediaItemForSource?.invoke(source)?.let { mediaItem ->
+-        validSources.add(source)
+-        ref.addMediaItem(mediaItem)
+-      }
++    val mediaSources = sources.mapNotNull { source ->
++      createMediaSourceForSource?.invoke(source)?.also { validSources.add(source) }
+     }
+     sources = validSources
++    // Keep per-track request headers and submit the initial queue in one update.
++    ref.addMediaSources(mediaSources)
+     ref.prepare()
+   }
+ 
+@@ -149,9 +149,9 @@ class AudioPlaylist(
+   }
+ 
+   fun add(source: AudioSource) {
+-    val mediaItem = createMediaItemForSource?.invoke(source) ?: return
++    val mediaSource = createMediaSourceForSource?.invoke(source) ?: return
+     sources.add(source)
+-    ref.addMediaItem(mediaItem)
++    ref.addMediaSource(mediaSource)
+     sendStatusUpdate(mapOf("trackCount" to trackCount))
+   }
+ 
+@@ -159,9 +159,9 @@ class AudioPlaylist(
+     if (index !in 0..trackCount) {
+       return
+     }
+-    val mediaItem = createMediaItemForSource?.invoke(source) ?: return
++    val mediaSource = createMediaSourceForSource?.invoke(source) ?: return
+     sources.add(index, source)
+-    ref.addMediaItem(index, mediaItem)
++    ref.addMediaSource(index, mediaSource)
+     sendStatusUpdate(mapOf("trackCount" to trackCount))
+   }
+ 
+@@ -176,6 +176,29 @@ class AudioPlaylist(
+     sendStatusUpdate(mapOf("trackCount" to trackCount))
+   }
+ 
++  fun replaceUpcoming(expectedIndex: Int, upcoming: List<AudioSource>): Boolean {
++    if (expectedIndex !in sources.indices || currentTrackIndex != expectedIndex) {
++      return false
++    }
++
++    val start = expectedIndex + 1
++    val previousEnd = sources.size
++    val mediaSources = upcoming.map { source ->
++      createMediaSourceForSource?.invoke(source) ?: return false
++    }
++    sources.subList(start, previousEnd).clear()
++    sources.addAll(upcoming)
++    // Keep the playing media source attached and replace only the range after it.
++    if (mediaSources.isNotEmpty()) {
++      ref.addMediaSources(start, mediaSources)
++    }
++    if (previousEnd > start) {
++      ref.removeMediaItems(start + mediaSources.size, previousEnd + mediaSources.size)
++    }
++    sendStatusUpdate(mapOf("trackCount" to trackCount))
++    return true
++  }
++
+   fun clear() {
+     ref.pause()
+     ref.clearMediaItems()
+@@ -213,6 +236,7 @@ class AudioPlaylist(
+ 
+     return mapOf(
+       "id" to id,
++      "hasError" to (ref.playerError != null),
+       "currentIndex" to currentTrackIndex,
+       "trackCount" to trackCount,
+       "currentTime" to currentTime,
+diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
+index 6d26c72148005a36361168310dca6ebdeead8d85..d49f34158d4442072ce9c8321a262e8beeb7a260 100644
+--- a/ios/AudioModule.swift
++++ b/ios/AudioModule.swift
+@@ -421,6 +421,10 @@ public class AudioModule: Module {
+         playlist.remove(at: index)
+       }
+ 
++      Function("replaceUpcoming") { (playlist: AudioPlaylist, currentIndex: Int, sources: [AudioSource]) in
++        playlist.replaceUpcoming(after: currentIndex, with: sources)
++      }
++
+       Function("clear") { playlist in
+         playlist.clear()
+       }
+diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
+index 38e158fb0dc78dec36779a4b36686d696052e372..f14fde50fd25158629ab5456841b3ecfe4fe35a8 100644
+--- a/ios/AudioPlaylist.swift
++++ b/ios/AudioPlaylist.swift
+@@ -229,6 +229,37 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+     updateStatus(with: ["trackCount": trackCount])
+   }
+ 
++  func replaceUpcoming(after expectedIndex: Int, with upcoming: [AudioSource]) -> Bool {
++    guard validIndex(expectedIndex), currentTrackIndex == expectedIndex else {
++      return false
++    }
++
++    let start = expectedIndex + 1
++    let items = upcoming.compactMap { AudioUtils.createAVPlayerItem(from: $0) }
++    guard items.count == upcoming.count, currentTrackIndex == expectedIndex else {
++      return false
++    }
++
++    let previousUpcoming = playerItems[start...]
++    sources.replaceSubrange(start..., with: upcoming)
++    playerItems.replaceSubrange(start..., with: items.map(Optional.some))
++    if var precedingItem = ref.currentItem {
++      for item in items {
++        ref.insert(item, after: precedingItem)
++        precedingItem = item
++      }
++      for item in previousUpcoming.compactMap({ $0 }) {
++        ref.remove(item)
++      }
++    } else {
++      // A completed queue has no AVPlayerItem left to keep attached.
++      rebuildPlaylist(startingAt: expectedIndex)
++    }
++
++    updateStatus(with: ["trackCount": trackCount])
++    return true
++  }
++
+   func clear() {
+     ref.pause()
+     ref.removeAllItems()

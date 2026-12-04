@@ -22,6 +22,41 @@ function calledUrl(fetcher: ReturnType<typeof vi.fn<Fetch>>) {
 }
 
 describe('Navidrome OpenSubsonic client', () => {
+  it('prefers synchronized lyrics and applies the OpenSubsonic offset in milliseconds', async () => {
+    const { api, fetcher } = client({
+      lyricsList: {
+        structuredLyrics: [
+          { synced: false, line: [{ value: 'Plain text' }] },
+          {
+            synced: true,
+            offset: 200,
+            line: [
+              { start: 2000, value: 'Second' },
+              { start: 0, value: 'First' },
+            ],
+          },
+        ],
+      },
+    });
+    await expect(
+      api.lyrics({ id: 'track', artist: 'Artist', title: 'Title' }),
+    ).resolves.toEqual([
+      { text: 'First', seconds: 0 },
+      { text: 'Second', seconds: 1.8 },
+    ]);
+    expect(calledUrl(fetcher).pathname).toContain('/getLyricsBySongId.view');
+    expect(calledUrl(fetcher).searchParams.get('id')).toBe('track');
+  });
+  it('falls back to static lyrics if the song-ID endpoint is unavailable', async () => {
+    const { api, fetcher } = client({ lyrics: { value: 'First\r\nSecond' } });
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(
+      api.lyrics({ id: 'track', artist: 'Artist', title: 'Title' }),
+    ).resolves.toEqual([{ text: 'First' }, { text: 'Second' }]);
+    const url = new URL(String(fetcher.mock.calls[1]?.[0]));
+    expect(url.pathname).toContain('/getLyrics.view');
+    expect(url.searchParams.get('artist')).toBe('Artist');
+  });
   it('creates protocol tokens without retaining the password', () => {
     expect(connection).toEqual({
       url: 'https://music.example.com/subpath',
@@ -47,7 +82,7 @@ describe('Navidrome OpenSubsonic client', () => {
     );
     expect(calledUrl(fetcher).searchParams.get('query')).toBe('');
   });
-  it('prepares the full library across page boundaries before playback', async () => {
+  it('fetches complete song listings across multiple pages', async () => {
     const first = Array.from({ length: PAGE_SIZE }, (_, index) => ({
       id: `song-${index}`,
       title: `Song ${index}`,
@@ -59,9 +94,14 @@ describe('Navidrome OpenSubsonic client', () => {
         response({
           searchResult3: { song: [{ id: 'last', title: 'Last song' }] },
         }),
-      );
+      )
+      .mockResolvedValueOnce(response({ searchResult3: {} }));
     const api = new NavidromeClient(connection, fetcher);
     const songs = await api.allSongs();
+    expect(
+      Number(calledUrl(fetcher).searchParams.get('songCount')),
+    ).toBeGreaterThan(PAGE_SIZE);
+    expect(fetcher).toHaveBeenCalledTimes(3);
     expect(songs).toHaveLength(PAGE_SIZE + 1);
     expect(songs.at(-1)?.id).toBe('last');
     expect(
@@ -69,6 +109,30 @@ describe('Navidrome OpenSubsonic client', () => {
         'songOffset',
       ),
     ).toBe(String(PAGE_SIZE));
+  });
+  it('loads a bounded random batch for cold shuffle', async () => {
+    const { api, fetcher } = client({
+      randomSongs: { song: [{ id: 'random-1', title: 'Tides' }] },
+    });
+    expect((await api.randomSongs(20)).map((song) => song.id)).toEqual([
+      'random-1',
+    ]);
+    expect(calledUrl(fetcher).pathname).toBe(
+      '/subpath/rest/getRandomSongs.view',
+    );
+    expect(calledUrl(fetcher).searchParams.get('size')).toBe('20');
+  });
+  it('keeps the default stream URL and requests the selected format or cap', () => {
+    const api = new NavidromeClient(connection);
+    const defaults = new URL(api.stream('id')).searchParams;
+    expect(defaults.has('format')).toBe(false);
+    expect(defaults.has('maxBitRate')).toBe(false);
+    expect(
+      new URL(api.stream('id', 'original')).searchParams.get('format'),
+    ).toBe('raw');
+    const capped = new URL(api.stream('id', 'data-saver')).searchParams;
+    expect(capped.get('format')).toBe('mp3');
+    expect(capped.get('maxBitRate')).toBe('128');
   });
   it('handles empty albums and playlists represented by omitted lists', async () => {
     expect(await client({ albumList2: {} }).api.albums()).toEqual([]);
@@ -95,6 +159,40 @@ describe('Navidrome OpenSubsonic client', () => {
     });
     expect((await api.playlist('mix')).entry).toHaveLength(2);
   });
+  it('preserves release types in an artist discography', async () => {
+    const { api } = client({
+      artist: {
+        id: 'artist',
+        name: 'Cove',
+        album: [{ id: 'single', name: 'Tides', releaseTypes: ['Single'] }],
+      },
+    });
+    expect((await api.artist('artist')).album[0]?.releaseTypes).toEqual([
+      'Single',
+    ]);
+  });
+  it('fills missing album links without linking guest tracks to the album artist', async () => {
+    const { api } = client({
+      album: {
+        id: 'release',
+        name: 'Blue',
+        artist: 'Cove',
+        artistId: 'cove',
+        song: [
+          { id: 'first', title: 'Tides', artist: 'Cove' },
+          { id: 'guest', title: 'Currents', artist: 'Guest' },
+        ],
+      },
+    });
+    const { song } = await api.album('release');
+    expect(song[0]).toMatchObject({
+      albumId: 'release',
+      album: 'Blue',
+      artistId: 'cove',
+    });
+    expect(song[1]?.albumId).toBe('release');
+    expect(song[1]?.artistId).toBeUndefined();
+  });
   it('saves the exact playlist order with POST and repeated songId fields', async () => {
     const { api, fetcher } = client({});
     await api.savePlaylistOrder('mix', ['b', 'a', 'b']);
@@ -120,6 +218,44 @@ describe('Navidrome OpenSubsonic client', () => {
     expect(result.album).toHaveLength(1);
     expect(result.artist).toHaveLength(1);
     expect(calledUrl(fetcher).searchParams.get('query')).toBe('tides & blue');
+  });
+  it('prepends a song while preserving the original order and duplicates', async () => {
+    const a = { id: 'a', title: 'Tides' };
+    const b = { id: 'b', title: 'Still' };
+    const { api, fetcher } = client({});
+    fetcher.mockResolvedValueOnce(
+      response({ playlist: { id: 'mix', name: 'Mix', entry: [a, b, a] } }),
+    );
+    await api.addPlaylistSong('mix', 'new', 'top');
+    expect(calledUrl(fetcher).pathname).toContain('/getPlaylist.view');
+    const [url, init] = fetcher.mock.calls[1]!;
+    expect(String(url)).toContain('/createPlaylist.view');
+    expect(new URLSearchParams(String(init?.body)).getAll('songId')).toEqual([
+      'new',
+      'a',
+      'b',
+      'a',
+    ]);
+  });
+  it('appends a song without replacing the existing entries', async () => {
+    const { api, fetcher } = client({});
+    await api.addPlaylistSong('mix', 'new', 'bottom');
+    expect(fetcher.mock.calls).toHaveLength(1);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toContain('/updatePlaylist.view');
+    expect(init?.method).toBe('POST');
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get('playlistId')).toBe('mix');
+    expect(body.get('songIdToAdd')).toBe('new');
+  });
+  it('adds album tracks to a playlist in one request in their original order', async () => {
+    const { api, fetcher } = client({});
+    await api.addPlaylistSongs('mix', ['first', 'second', 'first'], 'bottom');
+    expect(fetcher.mock.calls).toHaveLength(1);
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(
+      new URLSearchParams(String(init?.body)).getAll('songIdToAdd'),
+    ).toEqual(['first', 'second', 'first']);
   });
   it('accepts OpenSubsonic song metadata with empty and multiple ISRCs', async () => {
     const songs = [
@@ -170,6 +306,38 @@ describe('Navidrome OpenSubsonic client', () => {
     await expect(client({ album: { id: 123 } }).api.album('a')).rejects.toThrow(
       'unsupported response',
     );
+  });
+  it('discovers playback reporting and sends position without incrementing play counts', async () => {
+    const fetcher = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(
+        response({
+          openSubsonicExtensions: [{ name: 'playbackReport', versions: [1] }],
+        }),
+      )
+      .mockResolvedValueOnce(response({}));
+    const api = new NavidromeClient(connection, fetcher);
+    expect(await api.supportsPlaybackReport()).toBe(true);
+    await api.reportPlayback('song/1', 'paused', 12.345);
+    const url = new URL(String(fetcher.mock.calls[1]?.[0]));
+    expect(url.pathname).toBe('/subpath/rest/reportPlayback.view');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      mediaId: 'song/1',
+      mediaType: 'song',
+      positionMs: '12345',
+      state: 'paused',
+      ignoreScrobble: 'true',
+    });
+  });
+  it('uses a non-submission scrobble for legacy Now Playing', async () => {
+    const { api, fetcher } = client({});
+    await api.reportNowPlaying('song/1');
+    const url = calledUrl(fetcher);
+    expect(url.pathname).toBe('/subpath/rest/scrobble.view');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      id: 'song/1',
+      submission: 'false',
+    });
   });
   it('builds encoded artwork and stream URLs for the current session', () => {
     const { api } = client({});
