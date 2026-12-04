@@ -1,6 +1,13 @@
-import { createContext, useContext, useState } from 'react';
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from 'react';
 import type { PropsWithChildren } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import {
   AudioLines,
@@ -35,6 +42,7 @@ type ActionTarget =
       onRemoveFromPlaylist?: () => void;
     }
   | { album: Album };
+type ActionPanel = 'actions' | 'playlist' | 'delete';
 const Actions = createContext<((target: ActionTarget) => void) | null>(null);
 const queueActions = [
   { position: 'next', label: 'Play next', icon: ListStart },
@@ -75,17 +83,19 @@ function ProviderSongRequest({ track }: { track: ProviderTrack }) {
   );
 }
 
-function MediaActions({
+const MediaActions = memo(function MediaActions({
   target,
   close,
   onReplaceSong,
+  panel,
+  setPanel,
 }: {
+  panel: ActionPanel;
+  setPanel: (panel: ActionPanel) => void;
   target: ActionTarget;
   close: (afterClose?: () => void) => void;
   onReplaceSong: (song: Song) => void;
 }) {
-  const [choosingPlaylist, setChoosingPlaylist] = useState(false);
-  const [confirmDeletion, setConfirmDeletion] = useState(false);
   const { library, providers } = useServices();
   const { enqueue, artwork } = usePlaybackActions();
   const downloads = useDownloads();
@@ -132,14 +142,14 @@ function MediaActions({
         />
       ) : !songs.length ? (
         <Notice title="This album has no tracks" />
-      ) : confirmDeletion ? (
+      ) : panel === 'delete' ? (
         <DeleteLibraryMedia
           songs={songs}
           album={Boolean(album)}
-          onBack={() => setConfirmDeletion(false)}
+          onBack={() => setPanel('actions')}
           onDone={close}
         />
-      ) : choosingPlaylist ? (
+      ) : panel === 'playlist' ? (
         <AddToPlaylist
           songs={songs}
           excludePlaylistId={
@@ -203,12 +213,12 @@ function MediaActions({
               />
             ))}
           {provider ? (
-            <ProviderSongRequest track={provider} />
+            <ProviderSongRequest key={provider.target} track={provider} />
           ) : (
             <Action
               icon={ListPlus}
               label="Add to playlist"
-              onPress={() => setChoosingPlaylist(true)}
+              onPress={() => setPanel('playlist')}
             />
           )}
           {song && !provider && providers && (
@@ -224,32 +234,75 @@ function MediaActions({
               label={
                 album ? 'Delete album from library' : 'Delete song from library'
               }
-              onPress={() => setConfirmDeletion(true)}
+              onPress={() => setPanel('delete')}
             />
           )}
         </View>
       )}
     </>
   );
-}
+});
 
 export function SongActionsProvider({
   children,
   onReplaceSong,
-}: PropsWithChildren<{ onReplaceSong: (song: Song) => void }>) {
+  currentSong,
+}: PropsWithChildren<{
+  onReplaceSong: (song: Song) => void;
+  currentSong?: QueueSong;
+}>) {
   const [target, setTarget] = useState<ActionTarget>();
+  const [panel, setPanel] = useState<ActionPanel>('actions');
+  const close = useCallback(() => {
+    setTarget(undefined);
+    setPanel('actions');
+  }, []);
+  const android = Platform.OS === 'android';
+  const prepared = useMemo(
+    () => (android && currentSong ? { song: currentSong } : undefined),
+    [android, currentSong],
+  );
+  const open = useCallback(
+    (next: ActionTarget) => {
+      if (
+        prepared &&
+        'song' in next &&
+        next.song === prepared.song &&
+        !next.excludePlaylistId &&
+        !next.onRemoveFromPlaylist
+      ) {
+        setTarget(prepared);
+      } else {
+        setTarget(next);
+      }
+    },
+    [prepared],
+  );
+  const content = target ?? prepared;
   return (
-    <Actions.Provider value={setTarget}>
-      {children}
-      {target && (
-        <ActionDrawer
-          onClose={() => setTarget(undefined)}
-          label={'album' in target ? 'album actions' : 'song actions'}
+    <Actions.Provider value={open}>
+      {android ? (
+        <View
+          className="flex-1"
+          importantForAccessibility={target ? 'no-hide-descendants' : 'auto'}
         >
-          {(close) => (
+          {children}
+        </View>
+      ) : (
+        children
+      )}
+      {content && (
+        <ActionDrawer
+          visible={Boolean(target)}
+          onClose={close}
+          label={'album' in content ? 'album actions' : 'song actions'}
+        >
+          {(dismiss) => (
             <MediaActions
-              target={target}
-              close={close}
+              target={content}
+              panel={panel}
+              setPanel={setPanel}
+              close={dismiss}
               onReplaceSong={onReplaceSong}
             />
           )}

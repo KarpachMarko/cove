@@ -14,12 +14,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  Easing,
   measure,
   useAnimatedRef,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { ChevronDown, ListMusic, Mic2 } from 'lucide-react-native';
@@ -56,6 +58,7 @@ export function usePlayerPreview() {
 const PlayerPresentation = createContext<{
   open: (panel?: PlayerPanel) => void;
   expand: () => void;
+  animateOpen: (fromGesture?: boolean) => void;
   position: ReturnType<typeof useSharedValue<number>>;
   height: ReturnType<typeof useSharedValue<number>>;
   frame: ReturnType<typeof useAnimatedRef<Animated.View>>;
@@ -77,6 +80,7 @@ export function PlayerOverlay({
   const previewContext = useMemo(() => ({ preview, setPreview }), [preview]);
   const previewing = Boolean(preview);
   const [expanded, setExpanded] = useState(false);
+  const [artworkReady, setArtworkReady] = useState(false);
   const [panel, setPanel] = useState<PlayerPanel>('player');
   const showQueue = useCallback(() => setPanel('queue'), []);
   const expand = useCallback(() => {
@@ -91,13 +95,52 @@ export function PlayerOverlay({
     transform: [{ translateY: position.get() }],
   }));
 
+  const collapse = useCallback(() => {
+    setExpanded(false);
+    setArtworkReady(false);
+  }, []);
+  const animateOpen = useCallback(
+    (fromGesture = false) => {
+      'worklet';
+      const onFinish = (finished?: boolean) => {
+        if (finished) scheduleOnRN(setArtworkReady, true);
+      };
+      position.set(
+        fromGesture
+          ? withSpring(0, spring, onFinish)
+          : withTiming(
+              0,
+              {
+                duration: 180,
+                easing: Easing.out(Easing.cubic),
+                reduceMotion: ReduceMotion.System,
+              },
+              onFinish,
+            ),
+      );
+    },
+    [position],
+  );
+  const open = useCallback(
+    (nextPanel: PlayerPanel = 'player') => {
+      setPanel(previewing ? 'player' : nextPanel);
+      setExpanded(true);
+      animateOpen();
+    },
+    [animateOpen, previewing],
+  );
+  const presentation = useMemo(
+    () => ({ expand, animateOpen, position, height, frame, open }),
+    [expand, animateOpen, position, height, frame, open],
+  );
+
   const close = useCallback(() => {
     position.set(
       withSpring(height.get(), spring, (finished) => {
-        if (finished) scheduleOnRN(setExpanded, false);
+        if (finished) scheduleOnRN(collapse);
       }),
     );
-  }, [height, position]);
+  }, [collapse, height, position]);
   useEffect(() => {
     if (!expanded) return;
     const subscription = BackHandler.addEventListener(
@@ -133,41 +176,35 @@ export function PlayerOverlay({
           );
         })
         .onEnd(({ translationY, velocityY }, successful) => {
-          const collapse =
+          const shouldCollapse =
             successful &&
             dismissOrigin.get() + translationY + Math.max(0, velocityY) * 0.18 >
               height.get() * 0.25;
           position.set(
-            withSpring(collapse ? height.get() : 0, spring, (finished) => {
-              if (finished && collapse) scheduleOnRN(setExpanded, false);
-            }),
+            withSpring(
+              shouldCollapse ? height.get() : 0,
+              spring,
+              (finished) => {
+                if (finished && shouldCollapse) scheduleOnRN(collapse);
+              },
+            ),
           );
         }),
-    [dismissOrigin, height, position],
+    [collapse, dismissOrigin, height, position],
   );
   const dismiss = useMemo(() => createDismiss(), [createDismiss]);
+  const replaceSong = useCallback(
+    (song: Song) => {
+      close();
+      onReplaceSong(song);
+    },
+    [close, onReplaceSong],
+  );
 
   return (
-    <PlayerPresentation.Provider
-      value={{
-        expand,
-        position,
-        height,
-        frame,
-        open(nextPanel = 'player') {
-          setPanel(preview ? 'player' : nextPanel);
-          setExpanded(true);
-          position.set(withSpring(0, spring));
-        },
-      }}
-    >
+    <PlayerPresentation.Provider value={presentation}>
       <PlayerPreviewContext.Provider value={previewContext}>
-        <SongActionsProvider
-          onReplaceSong={(song) => {
-            if (expanded) close();
-            onReplaceSong(song);
-          }}
-        >
+        <SongActionsProvider currentSong={current} onReplaceSong={replaceSong}>
           <Animated.View
             ref={frame}
             className="flex-1 overflow-hidden"
@@ -237,7 +274,7 @@ export function PlayerOverlay({
                         </View>
                       </GestureDetector>
                       <PlayerScreen
-                        expanded={expanded}
+                        artworkReady={artworkReady}
                         preview={preview}
                         createDismiss={createDismiss}
                         onShowQueue={showQueue}
@@ -261,7 +298,7 @@ export function MiniPlayerGesture({
 }: PropsWithChildren<{ preview?: boolean }>) {
   const presentation = useContext(PlayerPresentation);
   if (!presentation) throw new Error('Player overlay is missing.');
-  const { expand, position, height, frame } = presentation;
+  const { animateOpen, expand, position, height, frame } = presentation;
   const { pan, style } = useTrackSwipe();
   const bar = useAnimatedRef<Animated.View>();
   const origin = useSharedValue(0);
@@ -291,13 +328,13 @@ export function MiniPlayerGesture({
             successful &&
             -translationY + Math.max(0, -velocityY) * 0.18 > 70
           ) {
-            position.set(withSpring(0, spring));
+            animateOpen(true);
             scheduleOnRN(expand);
           } else {
             position.set(withSpring(height.get(), spring));
           }
         }),
-    [bar, expand, frame, height, origin, position],
+    [animateOpen, bar, expand, frame, height, origin, position],
   );
   const gestures = useMemo(
     () => (preview ? expandPan : Gesture.Race(pan, expandPan)),

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { useMemo, useRef, useState } from 'react';
 import { createAudioPlaylist, setAudioModeAsync } from 'expo-audio';
 import type { AudioPlaylist, AudioPlaylistStatus } from 'expo-audio';
@@ -35,7 +36,16 @@ function audioStatus(status: AudioPlaylistStatus): AudioStatus {
 }
 
 function sourceFor(track: AudioTrack) {
-  return { uri: track.uri, name: track.title, headers: track.headers };
+  return {
+    uri: track.uri,
+    name: track.title,
+    headers: track.headers,
+    ...(Platform.OS === 'android' && {
+      mediaId: track.mediaId,
+      artist: track.artist,
+      album: track.album,
+    }),
+  };
 }
 
 type CovePlaylist = AudioPlaylist & {

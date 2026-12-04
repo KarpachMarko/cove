@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import Animated from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTrackSwipe } from './track-gestures';
@@ -89,14 +89,14 @@ function PlayerLibraryAction({ track }: { track: ProviderTrack }) {
 export function time(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
-export function PlayerScreen({
-  expanded,
+export const PlayerScreen = memo(function PlayerScreen({
+  artworkReady,
   preview,
   createDismiss,
   onShowQueue,
   onNavigate,
 }: {
-  expanded: boolean;
+  artworkReady: boolean;
   preview?: PlayerPreview;
   createDismiss: () => ReturnType<typeof Gesture.Pan>;
   onShowQueue: () => void;
@@ -229,7 +229,7 @@ export function PlayerScreen({
                 className="mx-auto w-full max-w-[350px]"
               >
                 <Artwork
-                  uri={playback.artwork(current, expanded ? 1000 : 160)}
+                  uri={playback.artwork(current, artworkReady ? 1000 : 160)}
                   size="large"
                 />
               </Animated.View>
@@ -275,14 +275,13 @@ export function PlayerScreen({
                   </Text>
                 )}
               </View>
-              {expanded &&
-                !preview &&
+              {!preview &&
                 (provider ? (
-                  <PlayerLibraryAction track={provider} />
+                  artworkReady && <PlayerLibraryAction track={provider} />
                 ) : (
                   <PlayerDownloadAction song={current} />
                 ))}
-              {expanded && !preview && (
+              {!preview && (
                 <IconButton
                   icon={MoreHorizontal}
                   label={`Actions for ${current.title}`}
@@ -359,4 +358,4 @@ export function PlayerScreen({
       </GestureDetector>
     </View>
   );
-}
+});
