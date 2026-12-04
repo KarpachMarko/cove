@@ -13,22 +13,26 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   measure,
-  ReduceMotion,
   useAnimatedRef,
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ChevronDown, ListMusic } from 'lucide-react-native';
+import { ChevronDown, ListMusic, Mic2 } from 'lucide-react-native';
 import { IconButton } from '../../components/ui/button';
 import { PlayerScreen } from './player-screen';
+import { LyricsScreen } from './lyrics-screen';
+import { useTrackSwipe } from './track-gestures';
 import { QueueScreen } from './queue-screen';
 import { usePlaybackQueue } from './playback-provider';
 
+type PlayerPanel = 'player' | 'queue' | 'lyrics';
+
 const PlayerPresentation = createContext<{
-  open: (showQueue?: boolean) => void;
-  setExpanded: (expanded: boolean) => void;
+  open: (panel?: PlayerPanel) => void;
+  expand: () => void;
   position: ReturnType<typeof useSharedValue<number>>;
   height: ReturnType<typeof useSharedValue<number>>;
   frame: ReturnType<typeof useAnimatedRef<Animated.View>>;
@@ -44,7 +48,12 @@ const spring = {
 export function PlayerOverlay({ children }: PropsWithChildren) {
   const { current } = usePlaybackQueue();
   const [expanded, setExpanded] = useState(false);
-  const [queue, setQueue] = useState(false);
+  const [panel, setPanel] = useState<PlayerPanel>('player');
+  const showQueue = useCallback(() => setPanel('queue'), []);
+  const expand = useCallback(() => {
+    setPanel('player');
+    setExpanded(true);
+  }, []);
   const frame = useAnimatedRef<Animated.View>();
   const height = useSharedValue(10_000);
   const position = useSharedValue(10_000);
@@ -65,13 +74,13 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
-        if (queue) setQueue(false);
+        if (panel !== 'player') setPanel('player');
         else close();
         return true;
       },
     );
     return () => subscription.remove();
-  }, [close, expanded, queue]);
+  }, [close, expanded, panel]);
 
   const createDismiss = useCallback(
     () =>
@@ -109,15 +118,15 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
   return (
     <PlayerPresentation.Provider
       value={{
-        open(showQueue = false) {
-          setQueue(showQueue);
-          setExpanded(true);
-          position.set(withSpring(0, spring));
-        },
-        setExpanded,
+        expand,
         position,
         height,
         frame,
+        open(nextPanel = 'player') {
+          setPanel(nextPanel);
+          setExpanded(true);
+          position.set(withSpring(0, spring));
+        },
       }}
     >
       <Animated.View
@@ -146,8 +155,10 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
             style={panelStyle}
           >
             <SafeAreaView edges={['bottom']} className="flex-1">
-              {queue ? (
-                <QueueScreen onBack={() => setQueue(false)} />
+              {panel === 'queue' ? (
+                <QueueScreen onBack={() => setPanel('player')} />
+              ) : panel === 'lyrics' ? (
+                <LyricsScreen onBack={() => setPanel('player')} />
               ) : (
                 <>
                   <GestureDetector gesture={dismiss}>
@@ -160,17 +171,30 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
                         label="Close player"
                         onPress={close}
                       />
-                      <View className="h-1 w-9 rounded-full bg-line" />
-                      <IconButton
-                        icon={ListMusic}
-                        label="View queue"
-                        onPress={() => setQueue(true)}
-                      />
+                      <View
+                        pointerEvents="none"
+                        className="absolute inset-0 items-center justify-center"
+                      >
+                        <View className="h-1 w-9 rounded-full bg-line" />
+                      </View>
+                      <View className="flex-row items-center">
+                        <IconButton
+                          icon={Mic2}
+                          label="View lyrics"
+                          onPress={() => setPanel('lyrics')}
+                        />
+                        <IconButton
+                          icon={ListMusic}
+                          label="View queue"
+                          onPress={showQueue}
+                        />
+                      </View>
                     </View>
                   </GestureDetector>
                   <PlayerScreen
                     expanded={expanded}
                     dismissArtwork={dismissArtwork}
+                    onShowQueue={showQueue}
                     onNavigate={close}
                   />
                 </>
@@ -186,17 +210,23 @@ export function PlayerOverlay({ children }: PropsWithChildren) {
 export function MiniPlayerGesture({ children }: PropsWithChildren) {
   const presentation = useContext(PlayerPresentation);
   if (!presentation) throw new Error('Player overlay is missing.');
-  const { setExpanded, position, height, frame } = presentation;
-  const trigger = useAnimatedRef<Animated.View>();
+  const { expand, position, height, frame } = presentation;
+  const { pan, style } = useTrackSwipe();
+  const bar = useAnimatedRef<Animated.View>();
   const origin = useSharedValue(0);
-  const gesture = useMemo(
+  const expandPan = useMemo(
     () =>
       Gesture.Pan()
         .activeOffsetY(-8)
         .failOffsetX([-18, 18])
+        .onTouchesDown(({ changedTouches }, manager) => {
+          // The cover occupies the first 48dp after the 8dp leading padding.
+          const touch = changedTouches[0];
+          if (touch && touch.x >= 8 && touch.x <= 56) manager.fail();
+        })
         .onStart(() => {
           cancelAnimation(position);
-          const row = measure(trigger);
+          const row = measure(bar);
           const root = measure(frame);
           origin.set(row && root ? row.pageY - root.pageY : height.get());
         })
@@ -211,16 +241,25 @@ export function MiniPlayerGesture({ children }: PropsWithChildren) {
             -translationY + Math.max(0, -velocityY) * 0.18 > 70
           ) {
             position.set(withSpring(0, spring));
-            scheduleOnRN(setExpanded, true);
+            scheduleOnRN(expand);
           } else {
             position.set(withSpring(height.get(), spring));
           }
         }),
-    [frame, height, origin, position, setExpanded, trigger],
+    [bar, expand, frame, height, origin, position],
+  );
+  const gestures = useMemo(
+    () => Gesture.Race(pan, expandPan),
+    [pan, expandPan],
   );
   return (
-    <GestureDetector gesture={gesture}>
-      <Animated.View ref={trigger} collapsable={false} className="flex-1">
+    <GestureDetector gesture={gestures}>
+      <Animated.View
+        ref={bar}
+        collapsable={false}
+        style={style}
+        className="mx-3 mb-2 flex-row items-center gap-1 rounded-2xl bg-secondary px-2 py-1"
+      >
         {children}
       </Animated.View>
     </GestureDetector>

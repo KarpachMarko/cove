@@ -1,3 +1,4 @@
+import { useSongActions } from '../playback/song-actions';
 import { useCallback } from 'react';
 import type { Song } from '@cove/core';
 import { FlatList, View } from 'react-native';
@@ -7,12 +8,16 @@ import {
   usePlaybackActions,
   usePlaybackBusy,
 } from '../playback/playback-provider';
+import { MediaLabel, useMediaLinks } from './media-links';
 import { TrackRow } from '../playback/track-row';
 import { Text } from '../../components/ui/text';
 import { Artwork } from '../../components/ui/artwork';
-import { Button } from '../../components/ui/button';
+import { MoreHorizontal } from 'lucide-react-native';
+import { Button, IconButton } from '../../components/ui/button';
 import { Loading, Notice, Screen } from '../../components/ui/screen';
 export function AlbumScreen({ id }: { id: string }) {
+  const links = useMediaLinks();
+  const openActions = useSongActions();
   const { library } = useServices();
   const playback = usePlaybackActions();
   const busy = usePlaybackBusy();
@@ -58,7 +63,14 @@ export function AlbumScreen({ id }: { id: string }) {
                 size="large"
               />
             </View>
-            <View className="items-center gap-1 px-5 pb-4 pt-3">
+            <View className="items-center gap-1 px-16 pb-4 pt-3">
+              <View className="absolute right-4 top-1">
+                <IconButton
+                  icon={MoreHorizontal}
+                  label={`Actions for ${album.name}`}
+                  onPress={() => openActions({ album })}
+                />
+              </View>
               <Text
                 variant="heading"
                 accessibilityRole="header"
@@ -66,7 +78,20 @@ export function AlbumScreen({ id }: { id: string }) {
               >
                 {album.name}
               </Text>
-              <Text className="text-center text-primary">{album.artist}</Text>
+              <View className="items-center">
+                <MediaLabel
+                  className="text-center text-primary"
+                  onPress={links.libraryArtist(
+                    album.artist,
+                    album.artistId ??
+                      album.song.find(
+                        (song) => song.artist === album.artist && song.artistId,
+                      )?.artistId,
+                  )}
+                >
+                  {album.artist}
+                </MediaLabel>
+              </View>
               <Text variant="caption">{album.song.length} songs</Text>
             </View>
             <View className="flex-row gap-3 px-5 pb-5">

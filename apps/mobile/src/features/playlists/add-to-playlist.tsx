@@ -3,6 +3,8 @@ import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Playlist, Song } from '@cove/core';
 import { useServices } from '../../app/session';
+import { Pressable } from '../../components/ui/pressable';
+import type { PlaylistPosition } from './playlist-position';
 import { Button } from '../../components/ui/button';
 import { Loading } from '../../components/ui/screen';
 import { Text } from '../../components/ui/text';
@@ -10,11 +12,11 @@ import { usePlaylists } from '../library/queries';
 import { usePlaylistPosition } from './playlist-position-settings';
 
 export function AddToPlaylist({
-  song,
+  songs,
   excludePlaylistId,
   onAdded,
 }: {
-  song: Song;
+  songs: readonly Song[];
   excludePlaylistId?: string;
   onAdded: () => void;
 }) {
@@ -22,7 +24,7 @@ export function AddToPlaylist({
   const cache = useQueryClient();
   const playlists = usePlaylists();
   const preference = usePlaylistPosition();
-  const [selected, setSelected] = useState<Playlist>();
+  const [override, setOverride] = useState<PlaylistPosition>();
   const add = useMutation({
     scope: { id: 'library-playlist-write' },
     networkMode: 'always',
@@ -32,7 +34,12 @@ export function AddToPlaylist({
     }: {
       playlist: Playlist;
       position: 'top' | 'bottom';
-    }) => library.addPlaylistSong(playlist.id, song.id, position),
+    }) =>
+      library.addPlaylistSongs(
+        playlist.id,
+        songs.map((song) => song.id),
+        position,
+      ),
     onSuccess: (_, { playlist }) => {
       void cache.invalidateQueries({
         queryKey: ['library', 'playlist', playlist.id],
@@ -41,7 +48,7 @@ export function AddToPlaylist({
       AccessibilityInfo.announceForAccessibility(`Added to ${playlist.name}`);
     },
   });
-  const position = preference.data;
+  const position = override ?? preference.data ?? 'bottom';
   const writable =
     playlists.data?.filter(
       (playlist) =>
@@ -55,9 +62,39 @@ export function AddToPlaylist({
 
   return (
     <View className="gap-2">
-      <Text variant="heading" accessibilityRole="header">
-        {selected ? `Add to ${selected.name}` : 'Add to playlist'}
-      </Text>
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Text variant="heading" accessibilityRole="header">
+          Add to playlist
+        </Text>
+        <View
+          accessibilityRole="tablist"
+          accessibilityLabel="Playlist placement"
+          className="flex-row rounded-xl bg-secondary p-1"
+        >
+          {(['top', 'bottom'] as const).map((value) => (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{
+                selected: position === value,
+                disabled: add.isPending,
+              }}
+              disabled={add.isPending}
+              onPress={() => setOverride(value)}
+              className={`min-h-9 justify-center rounded-lg px-3 ${position === value ? 'bg-surface' : ''}`}
+            >
+              <Text
+                variant="caption"
+                className={
+                  position === value ? 'font-semibold text-primary' : ''
+                }
+              >
+                {value === 'top' ? 'Top' : 'Bottom'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
       {playlists.isPending || preference.isPending ? (
         <Loading />
       ) : playlists.isError || preference.isError ? (
@@ -75,35 +112,6 @@ export function AddToPlaylist({
             Retry
           </Button>
         </>
-      ) : selected ? (
-        <>
-          <Button
-            loading={add.isPending && add.variables?.position === 'top'}
-            disabled={add.isPending}
-            variant="secondary"
-            onPress={() => submit(selected, 'top')}
-          >
-            Add to top
-          </Button>
-          <Button
-            loading={add.isPending && add.variables?.position === 'bottom'}
-            disabled={add.isPending}
-            variant="secondary"
-            onPress={() => submit(selected, 'bottom')}
-          >
-            Add to bottom
-          </Button>
-          <Button
-            disabled={add.isPending}
-            variant="ghost"
-            onPress={() => {
-              add.reset();
-              setSelected(undefined);
-            }}
-          >
-            Choose another playlist
-          </Button>
-        </>
       ) : writable.length ? (
         <ScrollView className="max-h-72" keyboardShouldPersistTaps="handled">
           {writable.map((playlist) => (
@@ -114,10 +122,7 @@ export function AddToPlaylist({
                 add.isPending && add.variables?.playlist.id === playlist.id
               }
               disabled={add.isPending}
-              onPress={() => {
-                if (position === 'ask') setSelected(playlist);
-                else if (position) submit(playlist, position);
-              }}
+              onPress={() => submit(playlist, position)}
             >
               {playlist.name}
             </Button>

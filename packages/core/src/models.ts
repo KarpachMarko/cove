@@ -10,6 +10,9 @@ export const songSchema = z.object({
   coverArt: z.string().optional(),
   duration: z.number().nonnegative().default(0),
   track: z.number().optional(),
+  suffix: z.string().nullish(),
+  bitRate: z.number().positive().nullish().catch(undefined),
+  samplingRate: z.number().positive().nullish().catch(undefined),
   isrc: z.array(z.string()).optional(),
 });
 export const albumSchema = z.object({
@@ -63,6 +66,7 @@ export type ProviderAlbum = {
   title: string;
   artist: string;
   artwork?: string;
+  artistTarget?: string;
   releaseDate?: string;
   releaseType?: string;
 };
@@ -72,6 +76,7 @@ export type ProviderArtist = {
   artwork?: string;
 };
 export const sessionSchema = z.object({
+  accountId: z.string().uuid().optional(),
   navidrome: z.object({
     url: z.string().url(),
     username: z.string(),

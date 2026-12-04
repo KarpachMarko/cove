@@ -22,6 +22,41 @@ function calledUrl(fetcher: ReturnType<typeof vi.fn<Fetch>>) {
 }
 
 describe('Navidrome OpenSubsonic client', () => {
+  it('prefers synchronized lyrics and applies the OpenSubsonic offset in milliseconds', async () => {
+    const { api, fetcher } = client({
+      lyricsList: {
+        structuredLyrics: [
+          { synced: false, line: [{ value: 'Plain text' }] },
+          {
+            synced: true,
+            offset: 200,
+            line: [
+              { start: 2000, value: 'Second' },
+              { start: 0, value: 'First' },
+            ],
+          },
+        ],
+      },
+    });
+    await expect(
+      api.lyrics({ id: 'track', artist: 'Artist', title: 'Title' }),
+    ).resolves.toEqual([
+      { text: 'First', seconds: 0 },
+      { text: 'Second', seconds: 1.8 },
+    ]);
+    expect(calledUrl(fetcher).pathname).toContain('/getLyricsBySongId.view');
+    expect(calledUrl(fetcher).searchParams.get('id')).toBe('track');
+  });
+  it('falls back to static lyrics if the song-ID endpoint is unavailable', async () => {
+    const { api, fetcher } = client({ lyrics: { value: 'First\r\nSecond' } });
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(
+      api.lyrics({ id: 'track', artist: 'Artist', title: 'Title' }),
+    ).resolves.toEqual([{ text: 'First' }, { text: 'Second' }]);
+    const url = new URL(String(fetcher.mock.calls[1]?.[0]));
+    expect(url.pathname).toContain('/getLyrics.view');
+    expect(url.searchParams.get('artist')).toBe('Artist');
+  });
   it('creates protocol tokens without retaining the password', () => {
     expect(connection).toEqual({
       url: 'https://music.example.com/subpath',
@@ -212,6 +247,15 @@ describe('Navidrome OpenSubsonic client', () => {
     const body = new URLSearchParams(String(init?.body));
     expect(body.get('playlistId')).toBe('mix');
     expect(body.get('songIdToAdd')).toBe('new');
+  });
+  it('adds album tracks to a playlist in one request in their original order', async () => {
+    const { api, fetcher } = client({});
+    await api.addPlaylistSongs('mix', ['first', 'second', 'first'], 'bottom');
+    expect(fetcher.mock.calls).toHaveLength(1);
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(
+      new URLSearchParams(String(init?.body)).getAll('songIdToAdd'),
+    ).toEqual(['first', 'second', 'first']);
   });
   it('accepts OpenSubsonic song metadata with empty and multiple ISRCs', async () => {
     const songs = [

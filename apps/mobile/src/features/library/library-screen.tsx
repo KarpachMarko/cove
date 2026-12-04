@@ -1,5 +1,9 @@
-import { FlatList, Pressable, View } from 'react-native';
+import { useSongActions } from '../playback/song-actions';
+import { MediaLabel, useMediaLinks } from './media-links';
+import { FlatList, View } from 'react-native';
+import { Pressable } from '../../components/ui/pressable';
 import {
+  Download,
   ChevronRight,
   CircleUserRound,
   Disc3,
@@ -31,6 +35,8 @@ const collections = [
 ] as const;
 
 export function LibraryScreen() {
+  const links = useMediaLinks();
+  const openActions = useSongActions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const albums = useAlbums();
@@ -60,6 +66,15 @@ export function LibraryScreen() {
               }
             />
             <View className="px-5">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('Downloaded')}
+                className="min-h-14 flex-row items-center gap-4 border-b border-line py-2"
+              >
+                <Download size={25} color={colors.primary} />
+                <Text className="flex-1 text-xl">Downloaded</Text>
+                <ChevronRight color={colors.muted} size={19} />
+              </Pressable>
               {collections.map(({ kind, title, icon: Icon }) => (
                 <Pressable
                   key={kind}
@@ -67,7 +82,7 @@ export function LibraryScreen() {
                     navigation.navigate('Collection', { kind, title })
                   }
                   accessibilityRole="button"
-                  className="min-h-14 flex-row items-center gap-4 border-b border-line py-2 active:bg-secondary"
+                  className="min-h-14 flex-row items-center gap-4 border-b border-line py-2"
                 >
                   <Icon size={25} color={colors.primary} />
                   <Text className="flex-1 text-xl">{title}</Text>
@@ -115,19 +130,31 @@ export function LibraryScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${item.name} by ${item.artist}`}
+              onLongPress={() => openActions({ album: item })}
+              accessibilityActions={[
+                { name: 'longpress', label: 'Album actions' },
+              ]}
+              onAccessibilityAction={({ nativeEvent }) => {
+                if (nativeEvent.actionName === 'longpress')
+                  openActions({ album: item });
+              }}
               onPress={() =>
                 navigation.navigate('Album', { id: item.id, title: item.name })
               }
-              className="gap-1 active:opacity-75"
+              className="gap-1"
             >
               <Artwork uri={library.artwork(item.coverArt, 480)} size="large" />
               <Text variant="label" numberOfLines={1}>
                 {item.name}
               </Text>
-              <Text variant="caption" numberOfLines={1}>
-                {item.artist}
-              </Text>
             </Pressable>
+            <MediaLabel
+              variant="caption"
+              numberOfLines={1}
+              onPress={links.libraryArtist(item.artist, item.artistId)}
+            >
+              {item.artist}
+            </MediaLabel>
           </View>
         )}
       />

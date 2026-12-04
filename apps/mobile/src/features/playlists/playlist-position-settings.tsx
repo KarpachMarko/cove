@@ -12,7 +12,6 @@ const positionKey = ['settings', 'playlist-add-position'] as const;
 const options: readonly { value: PlaylistPosition; label: string }[] = [
   { value: 'top', label: 'Top' },
   { value: 'bottom', label: 'Bottom' },
-  { value: 'ask', label: 'Ask every time' },
 ];
 
 export function usePlaylistPosition() {

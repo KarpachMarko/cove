@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { Artwork } from './artwork';
 import { Text } from './text';
@@ -8,7 +9,7 @@ export function CatalogHeading({
   artwork,
 }: {
   name: string;
-  subtitle: string;
+  subtitle: ReactNode;
   artwork?: string;
 }) {
   return (
@@ -20,7 +21,11 @@ export function CatalogHeading({
         <Text accessibilityRole="header" variant="title">
           {name}
         </Text>
-        <Text variant="caption">{subtitle}</Text>
+        {typeof subtitle === 'string' ? (
+          <Text variant="caption">{subtitle}</Text>
+        ) : (
+          subtitle
+        )}
       </View>
     </View>
   );

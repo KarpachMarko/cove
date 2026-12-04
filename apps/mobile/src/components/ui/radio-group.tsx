@@ -1,4 +1,5 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from './pressable';
 import { Circle, CircleDot } from 'lucide-react-native';
 import { colors } from '../../theme/tokens';
 import { Text } from './text';
@@ -32,7 +33,7 @@ export function RadioGroup<T extends string>({
             accessibilityState={{ checked, disabled }}
             disabled={disabled}
             onPress={() => onChange(value)}
-            className={`min-h-12 flex-row items-center gap-3 px-4 py-3 active:bg-secondary ${index > 0 ? 'border-t border-line' : ''}`}
+            className={`min-h-12 flex-row items-center gap-3 px-4 py-3 ${index > 0 ? 'border-t border-line' : ''}`}
           >
             <Icon color={checked ? colors.primary : colors.muted} size={21} />
             <Text>{label}</Text>

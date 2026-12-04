@@ -26,6 +26,8 @@ const config: ExpoConfig = {
     ['expo-build-properties', { android: { minSdkVersion: 31 } }],
     'expo-dev-client',
     'expo-asset',
+    'expo-sqlite',
+    './plugins/with-offline-backup.ts',
     'expo-secure-store',
     [
       'expo-audio',

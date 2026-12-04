@@ -1,3 +1,5 @@
+import { useSongActions } from '../playback/song-actions';
+import { useMediaLinks } from './media-links';
 import { useCallback, useMemo } from 'react';
 import { FlatList } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -25,6 +27,8 @@ export function CollectionScreen({
   kind,
   title,
 }: RootStackParams['Collection']) {
+  const links = useMediaLinks();
+  const openActions = useSongActions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const { library } = useServices();
@@ -129,6 +133,11 @@ export function CollectionScreen({
                 <EntityRow
                   title={item.data.name}
                   subtitle={item.data.artist}
+                  onLongPress={() => openActions({ album: item.data })}
+                  onSubtitlePress={links.libraryArtist(
+                    item.data.artist,
+                    item.data.artistId,
+                  )}
                   artwork={library.artwork(item.data.coverArt, 160)}
                   onPress={() =>
                     navigation.navigate('Album', {

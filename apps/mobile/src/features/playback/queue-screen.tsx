@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../components/ui/pressable';
 import { AudioLines, ChevronLeft } from 'lucide-react-native';
 import Animated, {
   cancelAnimation,
@@ -26,6 +27,7 @@ import { Text } from '../../components/ui/text';
 import { Notice, Screen } from '../../components/ui/screen';
 import { colors } from '../../theme/tokens';
 import { QueueModeButtons } from './queue-mode-buttons';
+import { useSongActions } from './song-actions';
 import { queueDropTarget } from './queue-drop';
 
 const rowHeight = 64;
@@ -71,6 +73,8 @@ const QueueTrack = memo(function QueueTrack({
   onPlay?: () => void;
 }) {
   const artwork = usePlaybackArtwork();
+  const openActions = useSongActions();
+  const showActions = () => openActions({ song });
   const content = (
     <>
       <Artwork uri={artwork(song, 160)} />
@@ -101,7 +105,12 @@ const QueueTrack = memo(function QueueTrack({
           accessibilityLabel={`Play ${song.title} by ${song.artist}`}
           accessibilityState={{ selected: current }}
           onPress={onPlay}
-          className="min-h-12 flex-1 flex-row items-center gap-3 pr-3 active:opacity-70"
+          onLongPress={showActions}
+          accessibilityActions={[{ name: 'longpress', label: 'Song actions' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === 'longpress') showActions();
+          }}
+          className="min-h-12 flex-1 flex-row items-center gap-3 pr-3"
         >
           {content}
         </Pressable>

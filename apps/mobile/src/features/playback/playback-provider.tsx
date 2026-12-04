@@ -11,7 +11,7 @@ import {
 import type { PropsWithChildren } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { insertQueue, moveUpcoming, shuffled } from '@cove/core';
+import { moveUpcoming, shuffled } from '@cove/core';
 import type {
   ProviderTrack,
   QueueEntry,
@@ -21,7 +21,9 @@ import type {
 } from '@cove/core';
 import { useAudioEngine } from '../../platform/audio';
 import type { AudioStatus, AudioTrack } from '../../platform/audio.types';
-import { useServices } from '../../app/session';
+import { createStreamPrefetch } from '../../platform/stream-prefetch';
+import { offlineStore } from '../../platform/offline-store';
+import { useServices, useSession } from '../../app/session';
 import { playbackStorage } from '../../platform/playback-storage';
 import { playbackScope } from './checkpoint-scope';
 import type { PlaybackCheckpoint } from './playback-checkpoint';
@@ -31,6 +33,7 @@ import {
   type RepeatMode,
 } from './queue-modes';
 import { usePlaybackReporting } from './use-playback-reporting';
+import { audioQuality } from './audio-quality';
 import { useStreamQuality } from '../connection/stream-quality-settings';
 
 type ExtendQueue = (
@@ -45,6 +48,7 @@ const APPEND_BATCH = 8;
 type PlaybackQueue = {
   entries: readonly QueueEntry[];
   current?: QueueSong;
+  quality?: string;
   currentIndex: number;
   error?: string;
 };
@@ -59,6 +63,7 @@ type PlaybackActions = {
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   wrapRepeat: () => void;
+  prefetchUpcoming: (signal: AbortSignal) => Promise<void>;
   restore: (checkpoint: PlaybackCheckpoint) => void;
   artwork: (song: QueueSong, size?: number) => string | undefined;
   playProvider: (track: ProviderTrack) => void;
@@ -68,8 +73,11 @@ type PlaybackActions = {
     shuffle?: boolean,
     extend?: ExtendQueue,
   ) => void;
-  playEntry: (key: string) => void;
-  enqueue: (song: Song, position: 'next' | 'last') => void;
+  playEntry: (key: string, mode?: 'play' | 'preserve') => void;
+  enqueue: (
+    song: QueueSong | readonly QueueSong[],
+    position: 'next' | 'last',
+  ) => void;
   move: (fromKey: string, toKey: string) => void;
   toggle: () => void;
   next: () => void;
@@ -81,8 +89,20 @@ const PlaybackStatusContext = createContext<AudioStatus | null>(null);
 const PlaybackSummaryContext = createContext<PlaybackSummary | null>(null);
 const PlaybackBusyContext = createContext(false);
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
+export function providerSong(track: ProviderTrack): QueueSong {
+  return {
+    id: track.target,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    duration: track.duration,
+    providerPlayback: { track, sessionId: Crypto.randomUUID() },
+  };
+}
 export function PlaybackProvider({ children }: PropsWithChildren) {
   const { library, providers, providerKey } = useServices();
+  const { session } = useSession();
+  const accountId = session?.accountId ?? '';
   const scope = playbackScope(library.connection);
   const [resume, setResume] = useState<{ index: number; seconds: number }>();
   const pendingResume = useRef<typeof resume>(undefined);
@@ -91,7 +111,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const queueProviderKey = useRef(providerKey);
   const { engine, status } = useAudioEngine();
   const { data: streamQuality = 'server' } = useStreamQuality();
+  const prefetch = useMemo(createStreamPrefetch, []);
   const queueQuality = useRef<StreamQuality>(streamQuality);
+  const sourceQuality = useRef(new WeakMap<QueueSong, string>());
   const [entries, setEntries] = useState<readonly QueueEntry[]>([]);
   const entriesRef = useRef(entries);
   const [error, setError] = useState<string>();
@@ -141,8 +163,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       if (refill.current !== null) clearTimeout(refill.current);
       refill.current = null;
       engine.stop();
+      prefetch.clear();
     };
-  }, [engine]);
+  }, [engine, prefetch]);
   useEffect(() => {
     if (!current) return;
     try {
@@ -202,14 +225,29 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         ? song.providerPlayback.track.artwork
         : library.artwork(song.coverArt, size);
     }
+    function cacheKey(song: QueueSong) {
+      return JSON.stringify([song.id, queueQuality.current]);
+    }
     function source(song: QueueSong): AudioTrack {
       const provider = song.providerPlayback;
       if (provider && !providers) throw new Error('Connect ZenSync first.');
-      const media =
-        provider && providers
-          ? providers.stream(provider.track, provider.sessionId)
-          : { uri: library.stream(song.id, queueQuality.current) };
-      return { ...media, title: song.title };
+      if (provider && providers)
+        return {
+          ...providers.stream(provider.track, provider.sessionId),
+          title: song.title,
+        };
+      const local = offlineStore.localCopy(accountId, song.id);
+      sourceQuality.current.set(
+        song,
+        audioQuality(song, queueQuality.current, local?.copy),
+      );
+      return {
+        uri:
+          local?.uri ??
+          prefetch.uri(cacheKey(song)) ??
+          library.stream(song.id, queueQuality.current),
+        title: song.title,
+      };
     }
     function metadata(song: QueueSong) {
       return {
@@ -350,6 +388,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           queueQuality.current = streamQuality;
           queueProviderKey.current = providerKey;
           clearResume();
+          engine.stop();
+          prefetch.clear();
           update(ordered);
           loadAround(index, true);
           setBusy(false);
@@ -509,19 +549,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       },
       artwork,
       playProvider(track) {
-        play([
-          {
-            id: track.target,
-            title: track.title,
-            artist: track.artist,
-            album: track.album,
-            duration: track.duration,
-            providerPlayback: { track, sessionId: Crypto.randomUUID() },
-          },
-        ]);
+        play([providerSong(track)]);
       },
       play,
-      playEntry(key) {
+      playEntry(key, mode = 'play') {
         const selected = ++selection.current;
         const queueRequest = request.current;
         run(async () => {
@@ -541,22 +572,26 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           if (index >= window.current.start && index < window.current.end) {
             engine.skipTo(index - window.current.start);
             engine.metadata(metadata(queued.song));
-            engine.play();
+            if (mode === 'play') engine.play();
           } else {
             // An explicit jump into the pending tail keeps the visible queue order.
             if (index >= nativeTarget()) deferredTail.current = 0;
-            loadAround(index, true);
+            loadAround(index, mode === 'play' || latest.current.status.playing);
           }
         });
       },
-      enqueue(song, position) {
+      enqueue(input, position) {
+        const songs: readonly QueueSong[] = 'id' in input ? [input] : input;
+        if (!songs.length) return;
         run(() => {
           const queue = {
             entries: entriesRef.current,
             currentIndex: currentLogicalIndex(),
           };
           if (!queue.entries.length) queueQuality.current = streamQuality;
-          const queued = entry(song);
+          if (songs.some((song) => song.providerPlayback))
+            queueProviderKey.current = providerKey;
+          const queued = songs.map((song) => entry(song));
           const index =
             position === 'next'
               ? Math.max(0, queue.currentIndex + 1)
@@ -568,17 +603,33 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
                 ? originalOrder.current.length
                 : (activeKey ? originalOrder.current.indexOf(activeKey) : -1) +
                   1;
-            originalOrder.current.splice(baselineIndex, 0, queued.key);
+            originalOrder.current.splice(
+              baselineIndex,
+              0,
+              ...queued.map((item) => item.key),
+            );
           }
-          if (filling.current && position === 'last') deferredTail.current++;
+          if (filling.current && position === 'last')
+            deferredTail.current += queued.length;
           if (index < window.current.end) {
-            engine.insert(source(song), index - window.current.start);
-            window.current.end++;
+            queued.forEach(({ song }, offset) =>
+              engine.insert(
+                source(song),
+                index + offset - window.current.start,
+              ),
+            );
+            window.current.end += queued.length;
           }
-          update(insertQueue(queue, queued, position).entries);
+          const next = [...queue.entries];
+          next.splice(index, 0, ...queued);
+          update(next);
           fillNative();
-          const text = `${song.title} added to play ${position}.`;
-          setFeedback({ text, key: queued.key });
+          const label =
+            queued.length === 1
+              ? queued[0]!.song.title
+              : `${queued.length} songs`;
+          const text = `${label} added to play ${position}.`;
+          setFeedback({ text, key: queued[0]!.key });
           AccessibilityInfo.announceForAccessibility(text);
         });
       },
@@ -675,6 +726,41 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           else engine.previous();
         });
       },
+      async prefetchUpcoming(signal) {
+        const index = currentLogicalIndex();
+        if (index < 0 || !latest.current.status.playing) return;
+        const upcoming = entriesRef.current.slice(index + 1, index + 3);
+        const quality = queueQuality.current;
+        for (const { song, key } of upcoming) {
+          if (signal.aborted || currentLogicalIndex() !== index) break;
+          if (
+            song.providerPlayback ||
+            offlineStore.localCopy(accountId, song.id)
+          )
+            continue;
+          const ready = await prefetch.fetch(
+            cacheKey(song),
+            library.stream(song.id, quality),
+            signal,
+          );
+          if (
+            !ready ||
+            signal.aborted ||
+            currentLogicalIndex() !== index ||
+            queueQuality.current !== quality
+          )
+            continue;
+          const start = index + 1;
+          const end = window.current.end;
+          const tail = entriesRef.current.slice(start, end);
+          if (!tail.some((item) => item.key === key)) continue;
+          // The native adapter checks the current item before replacing future sources.
+          engine.replaceUpcoming(
+            index - window.current.start,
+            tail.map(({ song: item }) => source(item)),
+          );
+        }
+      },
       seek(seconds) {
         run(() => {
           clearResume();
@@ -684,9 +770,25 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         });
       },
     };
-  }, [engine, library, providerKey, providers, streamQuality]);
+  }, [
+    accountId,
+    engine,
+    library,
+    prefetch,
+    providerKey,
+    providers,
+    streamQuality,
+  ]);
 
-  const { restore, wrapRepeat } = actions;
+  const { restore, wrapRepeat, prefetchUpcoming } = actions;
+  const nextKey = entries[currentIndex + 1]?.key;
+  const followingKey = entries[currentIndex + 2]?.key;
+  useEffect(() => {
+    if (!status.playing || currentIndex < 0 || !nextKey) return;
+    const controller = new AbortController();
+    void prefetchUpcoming(controller.signal).catch(() => undefined);
+    return () => controller.abort();
+  }, [currentIndex, nextKey, followingKey, prefetchUpcoming, status.playing]);
   useEffect(() => {
     if (status.finished && !status.playing && !status.buffering) wrapRepeat();
   }, [status.finished, status.playing, status.buffering, wrapRepeat]);
@@ -817,9 +919,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         ? 'Provider playback failed. Check ZenSync and the stream:read permission on your API key.'
         : 'Could not play this track. Check your Navidrome connection.'
       : undefined);
+  const quality = current ? sourceQuality.current.get(current) : undefined;
   const queue = useMemo(
-    () => ({ entries, current, currentIndex, error: queueError }),
-    [entries, current, currentIndex, queueError],
+    () => ({ entries, current, currentIndex, quality, error: queueError }),
+    [entries, current, currentIndex, quality, queueError],
   );
   const logicalStatus = useMemo(
     () => ({

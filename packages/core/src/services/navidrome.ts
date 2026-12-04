@@ -31,6 +31,25 @@ const envelopeSchema = z.object({
     })
     .passthrough(),
 });
+const lyricsSchema = z.object({
+  lyricsList: z
+    .object({
+      structuredLyrics: z
+        .array(
+          z.object({
+            synced: z.boolean(),
+            offset: z.number().optional(),
+            line: z.array(
+              z.object({ value: z.string(), start: z.number().optional() }),
+            ),
+          }),
+        )
+        .nullish(),
+    })
+    .nullish(),
+});
+export type LyricsLine = { text: string; seconds?: number };
+
 export const PAGE_SIZE = 60;
 export const streamQualitySchema = z.enum([
   'server',
@@ -260,22 +279,26 @@ export class NavidromeClient {
     songId: string,
     position: 'top' | 'bottom',
   ) {
+    return this.addPlaylistSongs(id, [songId], position);
+  }
+  async addPlaylistSongs(
+    id: string,
+    songIds: readonly string[],
+    position: 'top' | 'bottom',
+  ) {
+    if (!songIds.length) return;
     if (position === 'top') {
       const { entry } = await this.playlist(id);
       await this.savePlaylistOrder(id, [
-        songId,
+        ...songIds,
         ...entry.map((song) => song.id),
       ]);
       return;
     }
 
-    await this.request(
-      'updatePlaylist',
-      ok,
-      new URLSearchParams({ playlistId: id, songIdToAdd: songId }),
-      undefined,
-      'POST',
-    );
+    const params = new URLSearchParams({ playlistId: id });
+    songIds.forEach((songId) => params.append('songIdToAdd', songId));
+    await this.request('updatePlaylist', ok, params, undefined, 'POST');
   }
   async search(query: string, offset = 0, signal?: AbortSignal) {
     return (
@@ -292,6 +315,54 @@ export class NavidromeClient {
         signal,
       )
     ).searchResult3;
+  }
+  async lyrics(
+    song: Pick<Song, 'id' | 'artist' | 'title'>,
+    signal?: AbortSignal,
+  ): Promise<LyricsLine[]> {
+    try {
+      const result = await this.request(
+        'getLyricsBySongId',
+        lyricsSchema,
+        new URLSearchParams({ id: song.id }),
+        signal,
+      );
+      const entries =
+        result.lyricsList?.structuredLyrics?.filter((entry) =>
+          entry.line.some((line) => line.value.trim()),
+        ) ?? [];
+      const timed = entries.find(
+        (entry) =>
+          entry.synced && entry.line.every((line) => line.start !== undefined),
+      );
+      if (timed)
+        return timed.line
+          .map((line) => ({
+            text: line.value,
+            seconds: Math.max(0, (line.start! - (timed.offset ?? 0)) / 1000),
+          }))
+          .sort((a, b) => a.seconds - b.seconds);
+      if (entries[0])
+        return entries[0].line.map((line) => ({ text: line.value }));
+    } catch (error) {
+      // Older servers can reject the OpenSubsonic lyrics endpoint.
+      if (
+        signal?.aborted ||
+        !(error instanceof ServiceError) ||
+        (error.status !== undefined && error.status !== 404)
+      )
+        throw error;
+    }
+    const result = await this.request(
+      'getLyrics',
+      z.object({
+        lyrics: z.object({ value: z.string().nullish() }).nullish(),
+      }),
+      new URLSearchParams({ artist: song.artist, title: song.title }),
+      signal,
+    );
+    const text = result.lyrics?.value?.trim();
+    return text ? text.split(/\r?\n/).map((line) => ({ text: line })) : [];
   }
   async supportsPlaybackReport(): Promise<boolean> {
     const result = await this.request(

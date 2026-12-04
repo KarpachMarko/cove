@@ -1,4 +1,5 @@
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, View } from 'react-native';
+import { Pressable } from '../../components/ui/pressable';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -10,6 +11,7 @@ import { CatalogHeading } from '../../components/ui/catalog-heading';
 import { Loading, Notice, Screen } from '../../components/ui/screen';
 import { Text } from '../../components/ui/text';
 import { artistReleaseSections } from '../library/artist-releases';
+import { MediaLabel, useMediaLinks } from '../library/media-links';
 import { ProviderRow } from './provider-row';
 
 function useCatalog(target: string, provider: ProviderName) {
@@ -101,9 +103,18 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
                   renderItem={({ item: album }) => (
                     <Pressable
                       accessibilityRole="button"
-                      className="w-36 gap-2 active:opacity-70"
+                      className="w-36 gap-2"
                       onPress={() =>
-                        navigation.navigate('ProviderAlbum', { album })
+                        navigation.navigate('ProviderAlbum', {
+                          album: {
+                            ...album,
+                            artistTarget:
+                              album.artistTarget ??
+                              (album.artist === artist.name
+                                ? artist.target
+                                : undefined),
+                          },
+                        })
                       }
                     >
                       <Artwork uri={album.artwork} size="large" />
@@ -129,6 +140,14 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
 
 export function ProviderAlbumScreen({ album }: { album: ProviderAlbum }) {
   const catalog = useCatalog(album.target, album.provider);
+  const links = useMediaLinks();
+  const artist = catalog.data?.album?.artist ?? album.artist;
+  const artistTarget =
+    catalog.data?.album?.artistTarget ??
+    album.artistTarget ??
+    catalog.data?.tracks.find(
+      (track) => track.artist === artist && track.artistTarget,
+    )?.artistTarget;
   return (
     <Screen>
       <FlatList
@@ -137,7 +156,14 @@ export function ProviderAlbumScreen({ album }: { album: ProviderAlbum }) {
         ListHeaderComponent={
           <CatalogHeading
             name={catalog.data?.album?.title ?? album.title}
-            subtitle={catalog.data?.album?.artist ?? album.artist}
+            subtitle={
+              <MediaLabel
+                variant="caption"
+                onPress={links.artist(artist, undefined, artistTarget)}
+              >
+                {artist}
+              </MediaLabel>
+            }
             artwork={catalog.data?.album?.artwork || album.artwork}
           />
         }

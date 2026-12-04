@@ -1,3 +1,7 @@
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParams } from '../../app/navigation-types';
+import { DownloadQualitySettings } from '../downloads/download-quality-settings';
 import { View } from 'react-native';
 import { FormScrollView } from '../../components/ui/form-scroll-view';
 import { StreamQualitySettings } from './stream-quality-settings';
@@ -9,8 +13,10 @@ import { Button } from '../../components/ui/button';
 import { Text } from '../../components/ui/text';
 import { PageHeading, Screen } from '../../components/ui/screen';
 export function SettingsScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const { session, disconnect } = useSession();
-  const reset = useMutation({ mutationFn: disconnect });
+  const reset = useMutation({ mutationFn: disconnect, networkMode: 'always' });
   return (
     <Screen>
       <FormScrollView>
@@ -18,6 +24,16 @@ export function SettingsScreen() {
         <View className="gap-5 px-5 pb-8">
           <View className="gap-4 rounded-2xl border border-line bg-surface p-4">
             <StreamQualitySettings />
+          </View>
+          <View className="rounded-2xl border border-line bg-surface p-4">
+            <DownloadQualitySettings />
+            <Button
+              className="mt-3"
+              variant="secondary"
+              onPress={() => navigation.navigate('AutoDownloads')}
+            >
+              Automatic downloads
+            </Button>
           </View>
           <View className="rounded-2xl border border-line bg-surface p-4">
             <PlaylistPositionSettings />
@@ -32,7 +48,8 @@ export function SettingsScreen() {
             </Text>
             <Text variant="caption">
               Disconnect to change servers or accounts. This stops playback and
-              clears cached library data and saved credentials on this device.
+              removes downloads, cached library data and saved credentials on
+              this device.
             </Text>
             <Button
               variant="secondary"

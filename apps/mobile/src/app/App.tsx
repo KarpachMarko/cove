@@ -1,4 +1,6 @@
 import '../../global.css';
+import { AutoDownloads } from '../features/downloads/auto-downloads';
+import { DownloadsReady } from '../features/downloads/downloads';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -31,11 +33,14 @@ function AuthenticatedApp() {
   );
   return (
     <QueryClientProvider client={queryClient}>
-      <PlaybackProvider>
-        <SongActionsProvider>
-          <Navigation />
-        </SongActionsProvider>
-      </PlaybackProvider>
+      <DownloadsReady>
+        <AutoDownloads />
+        <PlaybackProvider>
+          <SongActionsProvider>
+            <Navigation />
+          </SongActionsProvider>
+        </PlaybackProvider>
+      </DownloadsReady>
     </QueryClientProvider>
   );
 }

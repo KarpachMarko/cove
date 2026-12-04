@@ -9,6 +9,9 @@ import {
 } from '@react-navigation/bottom-tabs';
 import { ChevronLeft, Library, Search } from 'lucide-react-native';
 import type { RootStackParams, TabParams } from './navigation-types';
+import { AutoDownloadSettings } from '../features/downloads/auto-download-settings';
+import { DownloadSourcePicker } from '../features/downloads/download-source-picker';
+import { DownloadedScreen } from '../features/downloads/downloaded-screen';
 import { LibraryScreen } from '../features/library/library-screen';
 import { CollectionScreen } from '../features/library/collection-screen';
 import { AlbumScreen } from '../features/library/album-screen';
@@ -23,6 +26,7 @@ import { SettingsScreen } from '../features/connection/settings-screen';
 import { PlayerOverlay } from '../features/playback/player-overlay';
 import { MiniPlayer } from '../features/playback/mini-player';
 import { colors } from '../theme/tokens';
+import { Pressable } from '../components/ui/pressable';
 import { IconButton } from '../components/ui/button';
 const Stack = createNativeStackNavigator<RootStackParams>();
 const Tabs = createBottomTabNavigator<TabParams>();
@@ -40,6 +44,34 @@ function HomeTabs() {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
+        tabBarButton: ({
+          children,
+          onPress,
+          onLongPress,
+          style,
+          testID,
+          role,
+          'aria-label': label,
+          'aria-selected': selected,
+          accessibilityLargeContentTitle,
+          accessibilityShowsLargeContentViewer,
+        }) => (
+          <Pressable
+            onPress={onPress}
+            onLongPress={onLongPress}
+            style={style}
+            testID={testID}
+            role={role}
+            aria-label={label}
+            aria-selected={selected}
+            accessibilityLargeContentTitle={accessibilityLargeContentTitle}
+            accessibilityShowsLargeContentViewer={
+              accessibilityShowsLargeContentViewer
+            }
+          >
+            {children}
+          </Pressable>
+        ),
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle: {
@@ -120,6 +152,17 @@ export function Navigation() {
               </Footer>
             )}
           </Stack.Screen>
+          <Stack.Screen name="Downloaded">
+            {() => (
+              <Footer>
+                <DownloadedScreen />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="AutoDownloads" component={AutoDownloadSettings} />
+          <Stack.Screen name="DownloadSources">
+            {({ route }) => <DownloadSourcePicker kind={route.params.kind} />}
+          </Stack.Screen>
           <Stack.Screen name="Album" options={{ title: 'Album' }}>
             {({ route }) => (
               <Footer>
@@ -130,7 +173,7 @@ export function Navigation() {
           <Stack.Screen name="Artist" options={{ title: 'Artist' }}>
             {({ route }) => (
               <Footer>
-                <ArtistScreen id={route.params.id} />
+                <ArtistScreen {...route.params} />
               </Footer>
             )}
           </Stack.Screen>

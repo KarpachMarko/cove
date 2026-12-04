@@ -1,0 +1,384 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  mkdtempSync,
+  mkdirSync,
+  existsSync,
+  statSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  rmSync,
+  appendFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { Song } from '@cove/core';
+
+const state = vi.hoisted(() => ({
+  root: '',
+  space: 1024 ** 3,
+  fetch: vi.fn(),
+  db: undefined as DatabaseSync | undefined,
+}));
+vi.mock('expo-crypto', () => ({ randomUUID }));
+vi.mock('expo/fetch', () => ({ fetch: state.fetch }));
+vi.mock('expo-sqlite', () => ({
+  openDatabaseAsync: async () => ({
+    execAsync: async (sql: string) => {
+      state.db!.exec(sql);
+    },
+    getAllAsync: async (sql: string) => state.db!.prepare(sql).all(),
+    getFirstAsync: async (sql: string, ...args: string[]) =>
+      state.db!.prepare(sql).get(...args),
+    runAsync: async (sql: string, ...args: string[]) =>
+      state.db!.prepare(sql).run(...args),
+  }),
+}));
+vi.mock('expo-file-system', () => {
+  class File {
+    uri: string;
+    constructor(...parts: (string | { uri: string })[]) {
+      this.uri = join(
+        ...parts.map((part) => (typeof part === 'string' ? part : part.uri)),
+      );
+    }
+    get name() {
+      return basename(this.uri);
+    }
+    get exists() {
+      return existsSync(this.uri);
+    }
+    get size() {
+      return statSync(this.uri).size;
+    }
+    create() {
+      writeFileSync(this.uri, '');
+    }
+    async move(target: File) {
+      await Promise.resolve();
+      renameSync(this.uri, target.uri);
+      this.uri = target.uri;
+    }
+    delete() {
+      unlinkSync(this.uri);
+    }
+    open() {
+      return {
+        writeBytes: async (data: Uint8Array) => appendFileSync(this.uri, data),
+        close: () => {},
+      };
+    }
+  }
+  class Directory {
+    uri: string;
+    constructor(...parts: (string | { uri: string })[]) {
+      this.uri = join(
+        ...parts.map((part) => (typeof part === 'string' ? part : part.uri)),
+      );
+    }
+    create() {
+      mkdirSync(this.uri, { recursive: true });
+    }
+    get exists() {
+      return existsSync(this.uri);
+    }
+    delete() {
+      rmSync(this.uri, { recursive: true, force: true });
+    }
+    list() {
+      return readdirSync(this.uri).map((name) => new File(this.uri, name));
+    }
+  }
+  return {
+    File,
+    Directory,
+    FileMode: { WriteOnly: 'w' },
+    Paths: {
+      get cache() {
+        return state.root;
+      },
+      get document() {
+        return state.root;
+      },
+      get availableDiskSpace() {
+        return state.space;
+      },
+    },
+  };
+});
+const song: Song = {
+  id: 'song',
+  title: 'Title',
+  artist: 'Artist',
+  album: 'Album',
+  duration: 100,
+};
+const audio = new TextEncoder().encode('fLaC123456789012345678901234567890');
+async function store() {
+  return (await import('../../platform/offline-store.native')).offlineStore;
+}
+function respond(body: Uint8Array = audio, status = 200, length = body.length) {
+  state.fetch.mockImplementation(
+    async () =>
+      new Response(body.slice(), {
+        status,
+        headers: { 'content-length': String(length) },
+      }),
+  );
+}
+beforeEach(() => {
+  vi.resetModules();
+  state.root = mkdtempSync(join(tmpdir(), 'cove-test-'));
+  state.space = 1024 ** 3;
+  state.db = new DatabaseSync(':memory:');
+  state.fetch.mockReset();
+});
+afterEach(() => {
+  state.db?.close();
+  rmSync(state.root, { recursive: true, force: true });
+});
+
+describe('offline media lifecycle', () => {
+  it('publishes complete audio without persisting the authenticated URL, and restores after restart', async () => {
+    respond();
+    const first = await store();
+    await first.download(
+      'account',
+      song,
+      'original',
+      'https://server/stream?token=secret',
+    );
+    const [copy] = await first.list('account');
+    expect(copy?.bytes).toBe(audio.length);
+    expect(readFileSync(first.localUri('account', song.id)!)).toEqual(
+      Buffer.from(audio),
+    );
+    expect(state.fetch.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
+    expect(
+      JSON.stringify(state.db!.prepare('SELECT * FROM downloads').all()),
+    ).not.toContain('secret');
+    vi.resetModules();
+    const second = await store();
+    expect(await second.list('account')).toHaveLength(1);
+    expect(second.localUri('other-account', song.id)).toBeUndefined();
+    expect(state.fetch).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    '{"subsonic-response":{"status":"failed"}}',
+    '<html>Unauthorized</html>',
+  ])('rejects HTTP-200 error documents: %s', async (text) => {
+    respond(new TextEncoder().encode(text));
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    expect(await media.list('account')).toEqual([]);
+    expect(media.transfers('account')[0]?.state).toBe('failed');
+    expect(readdirSync(join(state.root, 'cove-offline'))).toEqual([]);
+  });
+  it('restores failed or interrupted transfers as retryable without storing credentials', async () => {
+    respond(new TextEncoder().encode('<html>bad payload</html>'));
+    await (
+      await store()
+    ).download('account', song, 'original', 'https://server?token=secret');
+    vi.resetModules();
+    const restored = await store();
+    await restored.list('account');
+    expect(restored.transfers('account')[0]?.state).toBe('failed');
+    expect(
+      JSON.stringify(state.db!.prepare('SELECT * FROM attempts').all()),
+    ).not.toContain('secret');
+    respond();
+    await restored.download('account', song, 'original', 'https://server');
+    expect(await restored.list('account')).toHaveLength(1);
+    expect(restored.transfers('account')).toEqual([]);
+  });
+  it('cancels a transfer mid-file without publishing its partial bytes', async () => {
+    state.fetch.mockImplementation(
+      async (_url: string, options: { signal: AbortSignal }) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(audio);
+              options.signal.addEventListener(
+                'abort',
+                () => controller.error(new Error('aborted')),
+                { once: true },
+              );
+            },
+          }),
+        ),
+    );
+    const media = await store();
+    const running = media.download(
+      'account',
+      song,
+      'original',
+      'https://server',
+    );
+    await vi.waitFor(() =>
+      expect(media.transfers('account')[0]?.bytes).toBe(audio.length),
+    );
+    media.cancel('account', song.id);
+    await running;
+    expect(await media.list('account')).toEqual([]);
+    expect(media.transfers('account')).toEqual([]);
+    expect(readdirSync(join(state.root, 'cove-offline'))).toEqual([]);
+  });
+  it('does not request audio when the download network is blocked', async () => {
+    const media = await store();
+    const stop = vi.fn();
+    await media.download('account', song, 'original', 'https://server', {
+      watchNetwork: async (block) => {
+        block();
+        return stop;
+      },
+    });
+    expect(state.fetch).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(media.transfer('account', song.id)).toMatchObject({
+      state: 'failed',
+      blockedByNetwork: true,
+    });
+  });
+  it('skips an existing copy during an automatic or album download', async () => {
+    respond();
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    await media.download('account', song, 'high', 'https://server', {
+      keepExisting: true,
+    });
+    expect(state.fetch).toHaveBeenCalledOnce();
+    expect(media.localCopy('account', song.id)?.copy.quality).toBe('original');
+  });
+  it('persists automatic download settings per account and clears them on disconnect', async () => {
+    const media = await store();
+    expect(await media.preferences('account')).toEqual({
+      network: 'wifi',
+      all: false,
+      sources: [],
+    });
+    const settings = {
+      network: 'any',
+      all: true,
+      sources: [{ kind: 'album', id: 'album', name: 'Album' }],
+    } as const;
+    await media.savePreferences('account', {
+      ...settings,
+      sources: [...settings.sources],
+    });
+    vi.resetModules();
+    const restored = await store();
+    expect(await restored.preferences('account')).toEqual(settings);
+    expect((await restored.preferences('other')).all).toBe(false);
+    await restored.clear('account');
+    expect((await restored.preferences('account')).sources).toEqual([]);
+  });
+  it('preserves an existing copy when its replacement fails', async () => {
+    respond();
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    const original = media.localUri('account', song.id);
+    respond(audio, 200, audio.length + 100);
+    await media.download('account', song, 'high', 'https://server');
+    expect(media.localUri('account', song.id)).toBe(original);
+    expect((await media.list('account'))[0]?.quality).toBe('original');
+  });
+  it('rejects low-space transfers before requesting media', async () => {
+    state.space = 1;
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    expect(state.fetch).not.toHaveBeenCalled();
+    expect(media.transfers('account')[0]?.state).toBe('failed');
+  });
+  it('cancels a queued download and clears account files without touching another account', async () => {
+    respond();
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    await media.download('other', song, 'original', 'https://server');
+    const queued = media.download(
+      'account',
+      { ...song, id: 'queued' },
+      'original',
+      'https://server',
+    );
+    media.cancel('account', 'queued');
+    await queued;
+    await media.clear('account');
+    expect(await media.list('account')).toEqual([]);
+    expect(await media.list('other')).toHaveLength(1);
+    expect(state.fetch).toHaveBeenCalledTimes(2);
+  });
+  it('keeps removed media available to an already loaded queue and reclaims it on restart', async () => {
+    respond();
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    const path = media.localUri('account', song.id)!;
+    await media.remove('account', song.id);
+    expect(media.localUri('account', song.id)).toBeUndefined();
+    expect(existsSync(path)).toBe(true);
+    vi.resetModules();
+    await (await store()).list('account');
+    expect(existsSync(path)).toBe(false);
+  });
+  it('reconciles missing files and interrupted partial writes on restart', async () => {
+    respond();
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    unlinkSync(media.localUri('account', song.id)!);
+    const partial = join(state.root, 'cove-offline', 'interrupted.part');
+    writeFileSync(partial, audio);
+    vi.resetModules();
+    expect(await (await store()).list('account')).toEqual([]);
+    expect(existsSync(partial)).toBe(false);
+  });
+});
+
+describe('temporary playback prefetch', () => {
+  it('uses completed audio for a rendition and clears it with the queue', async () => {
+    const { createStreamPrefetch } =
+      await import('../../platform/stream-prefetch.native');
+    const cache = createStreamPrefetch();
+    const signal = new AbortController().signal;
+    respond();
+    expect(
+      await cache.fetch(
+        'song:original',
+        'https://server/audio?token=secret',
+        signal,
+      ),
+    ).toBe(true);
+    const uri = cache.uri('song:original')!;
+    expect(readFileSync(uri)).toEqual(Buffer.from(audio));
+    expect(cache.uri('song:high')).toBeUndefined();
+    await cache.fetch(
+      'song:original',
+      'https://server/audio?token=secret',
+      signal,
+    );
+    expect(state.fetch).toHaveBeenCalledOnce();
+    cache.clear();
+    expect(existsSync(uri)).toBe(false);
+  });
+
+  it('rejects a truncated response and removes the partial file', async () => {
+    const { createStreamPrefetch } =
+      await import('../../platform/stream-prefetch.native');
+    const cache = createStreamPrefetch();
+    respond(audio, 200, audio.length + 10);
+    expect(
+      await cache.fetch(
+        'song:original',
+        'https://server/audio',
+        new AbortController().signal,
+      ),
+    ).toBe(false);
+    expect(cache.uri('song:original')).toBeUndefined();
+    const root = join(state.root, 'cove-stream-prefetch');
+    expect(
+      readdirSync(root).flatMap((name) => readdirSync(join(root, name))),
+    ).toEqual([]);
+  });
+});

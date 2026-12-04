@@ -76,6 +76,16 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
   const save = useMutation({
     scope: { id: 'library-playlist-write' },
     mutationFn: async (entries: typeof initial) => {
+      if (entries.length < playlist.entry.length) {
+        const { entry } = await library.playlist(playlist.id);
+        if (
+          entry.length !== playlist.entry.length ||
+          entry.some((song, index) => song.id !== playlist.entry[index]?.id)
+        )
+          throw new Error(
+            'The playlist changed on the server. Discard these changes and reload it before removing a song.',
+          );
+      }
       await library.savePlaylistOrder(
         playlist.id,
         entries.map((entry) => entry.song.id),
@@ -124,7 +134,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
     }
     Alert.alert(
       'Discard playlist changes?',
-      'Your unsaved order will be lost.',
+      'Your unsaved playlist changes will be lost.',
       [
         { text: 'Keep editing', style: 'cancel' },
         {
@@ -214,7 +224,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                                 void form.handleSubmit();
                               }}
                             >
-                              Save order
+                              Save changes
                             </Button>
                             <Button
                               variant="ghost"
@@ -234,8 +244,8 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                           accessibilityRole="alert"
                           className="text-primary"
                         >
-                          {save.error.message} Your order is kept here; retry
-                          Save order.
+                          {save.error.message} Your changes are kept here; retry
+                          Save changes.
                         </Text>
                       )}
                       {save.isSuccess && (
@@ -243,7 +253,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                           accessibilityLiveRegion="polite"
                           variant="caption"
                         >
-                          Playlist order saved.
+                          Playlist changes saved.
                         </Text>
                       )}
                     </View>
@@ -256,6 +266,19 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                   song={item.song}
                   excludePlaylistId={
                     dirty || save.isPending ? playlist.id : undefined
+                  }
+                  onRemoveFromPlaylist={
+                    writable && !save.isPending
+                      ? () => {
+                          save.reset();
+                          field.handleChange(
+                            form.state.values.entries.filter(
+                              (entry) => entry.key !== item.key,
+                            ),
+                          );
+                          if (!dirty) void form.handleSubmit();
+                        }
+                      : undefined
                   }
                   onPlay={() =>
                     playback.play(

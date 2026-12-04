@@ -22,6 +22,24 @@ function client(payload: unknown) {
 }
 
 describe('ZenSync source contract', () => {
+  it('submits a deletion request for a Navidrome song using its own idempotency key', async () => {
+    const { api, fetcher } = client({ id: 'request-1' });
+    await expect(
+      api.requestDeletion('song-1', 'delete-key-1'),
+    ).resolves.toEqual({ id: 'request-1' });
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe(
+      'https://zen.example.com/base/api/v2/deletion-requests',
+    );
+    expect(init).toMatchObject({
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer test-key',
+        'Idempotency-Key': 'delete-key-1',
+      },
+      body: JSON.stringify({ songId: 'song-1' }),
+    });
+  });
   it('uses bearer authentication with details and an explicit provider', async () => {
     const { api, fetcher } = client({
       tracks: [track],

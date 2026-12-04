@@ -41,7 +41,7 @@ const albumSchema = z.object({
   source: z.string().optional(),
   sourceId: z.string().optional(),
   title: z.string(),
-  artist: z.object({ name: z.string() }),
+  artist: z.object({ name: z.string(), id: z.number().nullish() }),
   artwork: z.string().optional(),
   releaseDate: z.string().optional(),
   releaseType: z.string().optional(),
@@ -93,6 +93,10 @@ function providerAlbum(
     provider: name,
     title: album.title,
     artist: album.artist.name,
+    artistTarget:
+      name === 'deezer' && album.artist.id
+        ? `deezer:artist:${album.artist.id}`
+        : undefined,
     artwork: album.artwork,
     releaseDate: album.releaseDate,
     releaseType: album.releaseType,
@@ -193,6 +197,22 @@ export class ZenSyncClient {
       uri: `${this.connection.url}/api/v2/providers/${track.provider}/stream?${params}`,
       headers: { Authorization: this.headers().Authorization },
     };
+  }
+  requestDeletion(songId: string, idempotencyKey: string) {
+    return jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/v2/deletion-requests`,
+      z.object({ id: z.string() }),
+      {
+        method: 'POST',
+        headers: {
+          ...this.headers(),
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({ songId }),
+      },
+    );
   }
   requestTrack(target: string, idempotencyKey: string) {
     return jsonRequest(

@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { Pressable } from '../../components/ui/pressable';
 import { ListMusic, Pause, Play, SkipForward } from 'lucide-react-native';
 import {
   usePlaybackActions,
@@ -33,25 +34,23 @@ export function MiniPlayer() {
       </View>
     ) : null;
   return (
-    <View className="mx-3 mb-2 flex-row items-center gap-1 rounded-2xl bg-secondary px-2 py-1">
-      <MiniPlayerGesture>
-        <Pressable
-          onPress={() => open()}
-          accessibilityRole="button"
-          accessibilityLabel={`Open now playing: ${current.title}`}
-          className="min-h-12 flex-row items-center gap-3"
-        >
-          <Artwork uri={artwork(current, 160)} />
-          <View className="flex-1">
-            <Text variant="label" numberOfLines={1}>
-              {current.title}
-            </Text>
-            <Text variant="caption" numberOfLines={1}>
-              {error ?? message ?? current.artist}
-            </Text>
-          </View>
-        </Pressable>
-      </MiniPlayerGesture>
+    <MiniPlayerGesture>
+      <Pressable
+        onPress={() => open()}
+        accessibilityRole="button"
+        accessibilityLabel={`Open now playing: ${current.title}`}
+        className="min-h-12 flex-1 flex-row items-center gap-3"
+      >
+        <Artwork uri={artwork(current, 160)} />
+        <View className="flex-1">
+          <Text variant="label" numberOfLines={1}>
+            {current.title}
+          </Text>
+          <Text variant="caption" numberOfLines={1}>
+            {error ?? message ?? current.artist}
+          </Text>
+        </View>
+      </Pressable>
       <IconButton
         tint={colors.foreground}
         icon={playing ? Pause : Play}
@@ -70,8 +69,8 @@ export function MiniPlayer() {
         tint={colors.foreground}
         icon={ListMusic}
         label="Show queue"
-        onPress={() => open(true)}
+        onPress={() => open('queue')}
       />
-    </View>
+    </MiniPlayerGesture>
   );
 }

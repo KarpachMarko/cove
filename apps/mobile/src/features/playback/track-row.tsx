@@ -1,4 +1,5 @@
-import { Animated, PanResponder, Pressable, View } from 'react-native';
+import { Animated, PanResponder, View } from 'react-native';
+import { Pressable } from '../../components/ui/pressable';
 import { ListEnd, ListStart, MoreHorizontal } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import type { Song } from '@cove/core';
@@ -19,6 +20,7 @@ export const TrackRow = memo(function TrackRow({
   trackNumber,
   playbackIndex,
   excludePlaylistId,
+  onRemoveFromPlaylist,
 }: {
   song: Song;
   onPlay?: (song: Song, index: number) => void;
@@ -26,10 +28,13 @@ export const TrackRow = memo(function TrackRow({
   trackNumber?: number;
   playbackIndex?: number;
   excludePlaylistId?: string;
+  onRemoveFromPlaylist?: () => void;
 }) {
   const { library } = useServices();
   const playback = usePlaybackActions();
   const openActions = useSongActions();
+  const showActions = () =>
+    openActions({ song, excludePlaylistId, onRemoveFromPlaylist });
   const [offset] = useState(() => new Animated.Value(0));
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState(false);
@@ -144,9 +149,14 @@ export const TrackRow = memo(function TrackRow({
             else if (onPlay) onPlay(song, playbackIndex ?? 0);
             else playback.play([song]);
           }}
+          onLongPress={showActions}
           accessibilityRole="button"
+          accessibilityActions={[{ name: 'longpress', label: 'Song actions' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === 'longpress') showActions();
+          }}
           accessibilityLabel={`Play ${song.title} by ${song.artist}`}
-          className="min-h-14 flex-1 flex-row items-center gap-3 py-1 active:opacity-60"
+          className="min-h-14 flex-1 flex-row items-center gap-3 py-1"
         >
           {trackNumber !== undefined ? (
             <Text variant="caption" className="w-7 text-center">
@@ -167,11 +177,7 @@ export const TrackRow = memo(function TrackRow({
           icon={MoreHorizontal}
           label={`Actions for ${song.title}`}
           tint={colors.foreground}
-          onPress={
-            open
-              ? () => settle(false)
-              : () => openActions({ song, excludePlaylistId })
-          }
+          onPress={open ? () => settle(false) : showActions}
         />
       </Animated.View>
     </View>
