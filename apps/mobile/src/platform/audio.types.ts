@@ -1,13 +1,16 @@
-export type AudioTrack = {
-  uri: string;
-  title: string;
-  headers?: Record<string, string>;
-};
 export type AudioMetadata = {
   title: string;
   artist: string;
   album: string;
   artwork?: string;
+};
+export type AudioTrack = {
+  mediaId?: string;
+  uri: string;
+  title: string;
+  artist?: string;
+  album?: string;
+  headers?: Record<string, string>;
 };
 export type AudioStatus = {
   currentIndex: number;
