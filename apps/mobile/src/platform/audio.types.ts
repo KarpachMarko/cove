@@ -1,4 +1,5 @@
 export type AudioMetadata = {
+  mediaId?: string;
   title: string;
   artist: string;
   album: string;
@@ -6,6 +7,7 @@ export type AudioMetadata = {
 };
 export type AudioTrack = {
   mediaId?: string;
+  duration?: number;
   uri: string;
   title: string;
   artist?: string;

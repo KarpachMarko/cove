@@ -3,11 +3,13 @@ import type { Song } from '@cove/core';
 import type {
   Download,
   DownloadQuality,
+  DownloadReplacement,
   Transfer,
 } from '../features/downloads/download-model';
 export type DownloadOptions = {
   signal?: AbortSignal;
   keepExisting?: boolean;
+  replaces?: { id: string; file: string };
   watchNetwork?: (block: () => void) => Promise<() => void>;
 };
 const unsupported = async (): Promise<never> => {
@@ -22,6 +24,16 @@ export const offlineStore: {
     song: string,
   ): { uri: string; copy: Download } | undefined;
   localUri(account: string, song: string): string | undefined;
+  subscribe(
+    account: string,
+    listener: (song: Song, previousId: string) => void,
+  ): () => void;
+  replacements(account: string): Promise<DownloadReplacement[]>;
+  saveReplacement(
+    account: string,
+    replacement: DownloadReplacement,
+  ): Promise<void>;
+  removeReplacement(account: string, id: string): Promise<void>;
   download(
     account: string,
     song: Song,
@@ -45,6 +57,10 @@ export const offlineStore: {
   transfer: () => undefined,
   localCopy: () => undefined,
   localUri: () => undefined,
+  subscribe: () => () => {},
+  replacements: async () => [],
+  saveReplacement: unsupported,
+  removeReplacement: unsupported,
   download: unsupported,
   remove: unsupported,
   clear: unsupported,

@@ -91,6 +91,9 @@ const PlaybackStatusContext = createContext<AudioStatus | null>(null);
 const PlaybackSummaryContext = createContext<PlaybackSummary | null>(null);
 const PlaybackBusyContext = createContext(false);
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
+function queueMediaId(key: string) {
+  return `cove-queue:${key}`;
+}
 export function providerSong(track: ProviderTrack): QueueSong {
   return {
     id: track.target,
@@ -148,10 +151,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     current?.providerPlayback ? undefined : currentEntry,
     status,
   );
-  const latest = useRef({ status, current });
+  const latest = useRef({ status, currentEntry });
   useLayoutEffect(() => {
-    latest.current = { status, current };
-  }, [status, current]);
+    latest.current = { status, currentEntry };
+  }, [status, currentEntry]);
   useEffect(() => {
     if (!feedback) return;
     const timer = setTimeout(() => setFeedback(undefined), 3500);
@@ -169,20 +172,22 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     };
   }, [engine, prefetch]);
   useEffect(() => {
-    if (!current) return;
+    if (!currentEntry) return;
+    const { key, song } = currentEntry;
     try {
       engine.metadata({
-        title: current.title,
-        artist: current.artist,
-        album: current.album,
-        artwork: current.providerPlayback
-          ? current.providerPlayback.track.artwork
-          : library.artwork(current.coverArt),
+        mediaId: queueMediaId(key),
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        artwork: song.providerPlayback
+          ? song.providerPlayback.track.artwork
+          : library.artwork(song.coverArt),
       });
     } catch {
       setError('System playback controls are unavailable.');
     }
-  }, [current, engine, library]);
+  }, [currentEntry, engine, library]);
   useEffect(() => {
     if (
       !resume ||
@@ -217,7 +222,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     status.loaded,
   ]);
   const actions = useMemo<
-    PlaybackActions & { refillNative: () => void }
+    PlaybackActions & {
+      refillNative: () => void;
+      refreshDownload: (song: Song, previousId: string) => void;
+    }
   >(() => {
     function clearResume() {
       pendingResume.current = undefined;
@@ -233,8 +241,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       return JSON.stringify([song.id, queueQuality.current]);
     }
     function source({ key, song }: QueueEntry): AudioTrack {
-      const mediaId = `cove-queue:${key}`;
-      const { title, artist, album } = song;
+      const mediaId = queueMediaId(key);
+      const { title, artist, album, duration } = song;
       const provider = song.providerPlayback;
       if (provider && !providers) throw new Error('Connect ZenSync first.');
       if (provider && providers)
@@ -244,6 +252,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           title,
           artist,
           album,
+          duration,
         };
       const local = offlineStore.localCopy(accountId, song.id);
       sourceQuality.current.set(
@@ -259,10 +268,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         title,
         artist,
         album,
+        duration: local?.copy.song.duration || duration,
       };
     }
-    function metadata(song: QueueSong) {
+    function metadata({ key, song }: QueueEntry) {
       return {
+        mediaId: queueMediaId(key),
         title: song.title,
         artist: song.artist,
         album: song.album,
@@ -340,10 +351,51 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       setOffset(start);
       engine.load(tracks.map(source), index - start);
       const selected = entriesRef.current[index];
-      if (selected) engine.metadata(metadata(selected.song));
+      if (selected) engine.metadata(metadata(selected));
       syncLoop();
       if (play) engine.play();
       scheduleRefill();
+    }
+    function refreshDownload(song: Song, previousId: string) {
+      const ids = new Set([previousId, song.id]);
+      prefetch.forget((key) =>
+        [...ids].some((id) => key.startsWith(`[${JSON.stringify(id)},`)),
+      );
+      const matches = (entry: QueueEntry) =>
+        !entry.song.providerPlayback && ids.has(entry.song.id);
+      if (!entriesRef.current.some(matches)) return;
+      run(() => {
+        const { start, end } = window.current;
+        const index = currentLogicalIndex();
+        const old = entriesRef.current;
+        const next = old.map((entry) =>
+          matches(entry) ? { ...entry, song } : entry,
+        );
+        update(next);
+        if (
+          index < start ||
+          index >= end ||
+          !old.slice(start, end).some(matches)
+        )
+          return;
+        if (
+          !old.slice(start, index + 1).some(matches) &&
+          engine.replaceUpcoming(
+            index - start,
+            next.slice(index + 1, end).map(source),
+          )
+        )
+          return;
+
+        const { playing, currentTime } = latest.current.status;
+        const point =
+          pendingResume.current ??
+          (currentTime > 0 ? { index, seconds: currentTime } : undefined);
+        if (!pendingResume.current) resumePlay.current = playing;
+        pendingResume.current = point;
+        setResume(point);
+        loadAround(index, !point && playing);
+      }, false);
     }
     function run(action: () => void | Promise<void>, clearError = true) {
       if (clearError) setError(undefined);
@@ -563,6 +615,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         });
       },
       artwork,
+      refreshDownload,
       playProvider(track) {
         play([providerSong(track)]);
       },
@@ -586,7 +639,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           clearResume();
           if (index >= window.current.start && index < window.current.end) {
             engine.skipTo(index - window.current.start);
-            engine.metadata(metadata(queued.song));
+            engine.metadata(metadata(queued));
             if (mode === 'play') engine.play();
           } else {
             // An explicit jump into the pending tail keeps the visible queue order.
@@ -702,10 +755,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
               loadAround(pendingResume.current.index, false);
             return;
           }
-          const { status, current } = latest.current;
+          const { status, currentEntry } = latest.current;
           if (status.playing) engine.pause();
           else {
-            if (current) engine.metadata(metadata(current));
+            if (currentEntry) engine.metadata(metadata(currentEntry));
             engine.play();
           }
         });
@@ -799,7 +852,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     streamQuality,
   ]);
 
-  const { refillNative } = actions;
+  const { refillNative, refreshDownload } = actions;
+  useEffect(
+    () => offlineStore.subscribe(accountId, refreshDownload),
+    [accountId, refreshDownload],
+  );
   useEffect(() => {
     // React Native pauses JS timers when Android backgrounds the activity.
     // Native track changes keep a car-started playlist supplied with upcoming tracks.

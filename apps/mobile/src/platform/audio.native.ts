@@ -42,6 +42,10 @@ function sourceFor(track: AudioTrack) {
     headers: track.headers,
     ...(Platform.OS === 'android' && {
       mediaId: track.mediaId,
+      durationMs:
+        track.duration && Number.isFinite(track.duration) && track.duration > 0
+          ? Math.round(track.duration * 1000)
+          : undefined,
       artist: track.artist,
       album: track.album,
     }),
@@ -165,6 +169,7 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
         const session = active.current;
         if (!session) return;
         const metadata = {
+          ...(Platform.OS === 'android' && { mediaId: track.mediaId }),
           title: track.title,
           artist: track.artist,
           albumTitle: track.album,

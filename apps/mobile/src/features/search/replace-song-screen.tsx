@@ -19,7 +19,7 @@ import { Pause, Play } from 'lucide-react-native';
 import { ServiceError } from '@cove/core';
 import type { QueueSong, ReplacementRecording } from '@cove/core';
 import type { RootStackParams } from '../../app/navigation-types';
-import { useServices } from '../../app/session';
+import { useServices, useSession } from '../../app/session';
 import { Artwork } from '../../components/ui/artwork';
 import { Button } from '../../components/ui/button';
 import { Pressable } from '../../components/ui/pressable';
@@ -35,6 +35,8 @@ import { usePlayerPreview } from '../playback/player-overlay';
 import { providerLabels } from './provider-labels';
 import { CatalogSearch } from './search-screen';
 import type { RecordingResult } from './search-screen';
+import { offlineStore } from '../../platform/offline-store';
+import { downloadReplacementsKey } from '../downloads/download-replacements';
 
 type Preview = {
   result: RecordingResult;
@@ -54,6 +56,8 @@ export function ReplaceSongScreen({
 }: NativeStackScreenProps<RootStackParams, 'ReplaceSong'>) {
   const song = route.params.song;
   const { library, providers, providerKey } = useServices();
+  const { session } = useSession();
+  const account = session?.accountId ?? '';
   const { pause } = usePlaybackActions();
   const cache = useQueryClient();
   const focused = useIsFocused();
@@ -87,13 +91,35 @@ export function ReplaceSongScreen({
 
   const replace = useMutation({
     networkMode: 'always',
-    mutationFn: ({ result, requestId }: Preview) => {
+    mutationFn: async ({ result, requestId }: Preview) => {
       if (!providers) throw new Error('Connect ZenSync to replace songs.');
       const recording: ReplacementRecording =
         result.kind === 'song'
           ? { target: result.data.id }
           : { providerTarget: result.data.target };
-      return providers.replaceSong(song.id, recording, requestId);
+      const saved = offlineStore.localCopy(account, song.id)?.copy;
+      const updatingDownload = Boolean(
+        saved || offlineStore.transfer(account, song.id),
+      );
+      const original = updatingDownload
+        ? await library.song(song.id).catch(() => song)
+        : song;
+      const receipt = await providers.replaceSong(
+        song.id,
+        recording,
+        requestId,
+      );
+      if (updatingDownload) {
+        await offlineStore.saveReplacement(account, {
+          id: receipt.id,
+          providerKey,
+          song: original,
+        });
+        void cache.invalidateQueries({
+          queryKey: downloadReplacementsKey(account),
+        });
+      }
+      return { ...receipt, updatingDownload };
     },
   });
   usePreventRemove(replace.isPending, () => undefined);
@@ -306,7 +332,9 @@ export function ReplaceSongScreen({
             <View className="gap-2 border-t border-line px-5 py-3">
               <Text variant="caption" accessibilityLiveRegion="polite">
                 {state === 'completed'
-                  ? 'Replacement complete. Navidrome is updating the library.'
+                  ? replace.data?.updatingDownload
+                    ? 'Replacement complete. Cove will update your download after Navidrome scans the library.'
+                    : 'Replacement complete. Navidrome is updating the library.'
                   : state === 'failed'
                     ? 'Replacement failed. Open ZenSync Activity for details.'
                     : jobId

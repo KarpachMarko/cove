@@ -162,6 +162,7 @@ export function PlayerOverlay({
     () =>
       Gesture.Pan()
         .activeOffsetY(8)
+        .failOffsetY(-8)
         .failOffsetX([-18, 18])
         .onStart(() => {
           cancelAnimation(position);

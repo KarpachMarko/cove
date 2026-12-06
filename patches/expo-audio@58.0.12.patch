@@ -12,8 +12,36 @@ index cd195cb99ade25e2234f84ca5824fd6d01e7d936..59671aa69006b4757e2841ec39b81ac7
    implementation "androidx.media3:media3-session:$androidxMedia3Version"
    implementation "androidx.media3:media3-exoplayer:$androidxMedia3Version"
    implementation "androidx.media3:media3-exoplayer-dash:$androidxMedia3Version"
+diff --git a/android/src/main/AndroidManifest.xml b/android/src/main/AndroidManifest.xml
+index 36a19f2d9c4a979a940ab681a1fb844ce45f7c75..9c00660d49ef3731bc74aa24fa6ddc02db3efc85 100644
+--- a/android/src/main/AndroidManifest.xml
++++ b/android/src/main/AndroidManifest.xml
+@@ -1,3 +1,23 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
++  <application>
++    <activity
++      android:name="expo.modules.audio.service.CoveWidgetSettingsActivity"
++      android:excludeFromRecents="true"
++      android:exported="true"
++      android:theme="@style/CoveWidgetSettings">
++      <intent-filter>
++        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
++      </intent-filter>
++    </activity>
++    <receiver
++      android:name="expo.modules.audio.service.CovePlayerWidget"
++      android:exported="false"
++      android:label="@string/cove_player_widget_name">
++      <intent-filter>
++        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
++      </intent-filter>
++      <meta-data android:name="android.appwidget.provider" android:resource="@xml/cove_player_widget" />
++    </receiver>
++  </application>
+ </manifest>
 diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/src/main/java/expo/modules/audio/AudioModule.kt
-index 6c81fce3dd518d3b82e3280940a001c7be84dd0a..233aea9f2635e2e1f89cdcc163a38998abb4cdff 100644
+index 6c81fce3dd518d3b82e3280940a001c7be84dd0a..a2fdb538a6114e4fca037518ec515ea57edf2e23 100644
 --- a/android/src/main/java/expo/modules/audio/AudioModule.kt
 +++ b/android/src/main/java/expo/modules/audio/AudioModule.kt
 @@ -18,6 +18,7 @@ import androidx.media3.common.C.CONTENT_TYPE_HLS
@@ -101,7 +129,7 @@ index 6c81fce3dd518d3b82e3280940a001c7be84dd0a..233aea9f2635e2e1f89cdcc163a38998
        Function("clear") { playlist: AudioPlaylist ->
          runOnMain {
            playlist.clear()
-@@ -1140,7 +1159,16 @@ class AudioModule : Module() {
+@@ -1140,7 +1159,17 @@ class AudioModule : Module() {
          else -> DefaultDataSource.Factory(context)
        }
      }
@@ -110,6 +138,7 @@ index 6c81fce3dd518d3b82e3280940a001c7be84dd0a..233aea9f2635e2e1f89cdcc163a38998
 +      .setTitle(source.name)
 +      .setArtist(source.artist)
 +      .setAlbumTitle(source.album)
++      .setDurationMs(source.durationMs?.takeIf { it.isFinite() && it > 0 }?.toLong())
 +      .build()
 +    val item = mediaItem.buildUpon()
 +      .setMediaId(source.mediaId ?: MediaItem.DEFAULT_MEDIA_ID)
@@ -235,10 +264,10 @@ index bf3f9c5e5535ddf5e98484310642aa73bd6ae86c..74cb548cad1b636261845d119130d4d7
        "trackCount" to trackCount,
        "currentTime" to currentTime,
 diff --git a/android/src/main/java/expo/modules/audio/AudioRecords.kt b/android/src/main/java/expo/modules/audio/AudioRecords.kt
-index b6b3b73c3d1422a8023e2d943c54d7714c6354b6..70087fb85e5c5b1426bdde9f5c731bb0c86efa8d 100644
+index b6b3b73c3d1422a8023e2d943c54d7714c6354b6..ffd87ceb25d085d47b80f39b127ff73521aa9bc5 100644
 --- a/android/src/main/java/expo/modules/audio/AudioRecords.kt
 +++ b/android/src/main/java/expo/modules/audio/AudioRecords.kt
-@@ -13,7 +13,10 @@ import expo.modules.kotlin.types.OptimizedRecord
+@@ -13,7 +13,11 @@ import expo.modules.kotlin.types.OptimizedRecord
  class AudioSource(
    @Field val uri: String?,
    @Field val headers: Map<String, String>?,
@@ -246,12 +275,23 @@ index b6b3b73c3d1422a8023e2d943c54d7714c6354b6..70087fb85e5c5b1426bdde9f5c731bb0
 +  @Field val name: String? = null,
 +  @Field val artist: String? = null,
 +  @Field val album: String? = null,
-+  @Field val mediaId: String? = null
++  @Field val mediaId: String? = null,
++  @Field val durationMs: Double? = null
  ) : Record
  
  enum class LoopMode(val value: String) : Enumerable {
+@@ -57,7 +61,8 @@ class Metadata(
+   @Field val title: String?,
+   @Field val artist: String?,
+   @Field val albumTitle: String?,
+-  @Field val artworkUrl: URL?
++  @Field val artworkUrl: URL?,
++  @Field val mediaId: String? = null
+ ) : Record
+
+ enum class AndroidOutputFormat(val value: String) : Enumerable {
 diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5cb63567c 100644
+index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..364034de2f20191a698efb62ac12a93a28fca96a 100644
 --- a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 @@ -12,6 +12,8 @@ import android.graphics.Bitmap
@@ -310,7 +350,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
  
    private var weakContext: WeakReference<AppContext>? = null
    var appContext: AppContext?
-@@ -65,29 +79,26 @@ class AudioControlsService : MediaSessionService() {
+@@ -65,75 +79,83 @@ class AudioControlsService : MediaSessionService() {
    var playbackListener: Player.Listener? = null
  
    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -319,34 +359,39 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
 +      return super.onStartCommand(intent, flags, startId)
 +    }
  
-     val playable = currentPlayable
-     val currentPlayer = playable?.player
+-    val playable = currentPlayable
+-    val currentPlayer = playable?.player
      val context = appContext
-     if (playable == null || currentPlayer == null || context == null) {
+-    if (playable == null || currentPlayer == null || context == null) {
 -      stopForeground(STOP_FOREGROUND_REMOVE)
++    if (context == null || currentPlayable == null) {
        return super.onStartCommand(intent, flags, startId)
      }
  
      context.mainQueue.launch {
-       when (intent?.action) {
+-      when (intent?.action) {
 -        ACTION_PLAY -> {
 -          if (shouldPlayInSilentMode()) {
 -            playable.requestPlay()
 -          }
 -        }
-+        ACTION_PLAY -> requestRemotePlay(playable)
-         ACTION_PAUSE -> currentPlayer.pause()
-         ACTION_TOGGLE ->
-           if (currentPlayer.isPlaying) {
-             currentPlayer.pause()
+-        ACTION_PAUSE -> currentPlayer.pause()
+-        ACTION_TOGGLE ->
+-          if (currentPlayer.isPlaying) {
+-            currentPlayer.pause()
 -          } else if (shouldPlayInSilentMode()) {
 -            playable.requestPlay()
-+          } else {
-+            requestRemotePlay(playable)
-           }
+-          }
+-
+-        ACTION_SEEK_FORWARD -> seekForward()
+-        ACTION_SEEK_BACKWARD -> seekBackward()
+-        ACTION_NEXT_TRACK -> nextTrack()
+-        ACTION_PREVIOUS_TRACK -> previousTrack()
+-      }
++      runPlaybackAction(intent?.action.orEmpty())
+     }
  
-         ACTION_SEEK_FORWARD -> seekForward()
-@@ -101,39 +112,30 @@ class AudioControlsService : MediaSessionService() {
+     postOrStartForegroundNotification(startInForeground = false)
      return super.onStartCommand(intent, flags, startId)
    }
  
@@ -367,9 +412,39 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
 -        getPlaybackServiceErrorMessage("Failed to promote the expo-audio playback service to foreground"),
 -        e
 -      )
--    }
--  }
--
++  internal fun runPlaybackAction(action: String): Boolean {
++    val playable = currentPlayable ?: return false
++    val player = playable.player
++    if (player.currentMediaItem == null) return false
++    when (action) {
++      ACTION_PLAY -> requestRemotePlay(playable)
++      ACTION_PAUSE -> player.pause()
++      ACTION_TOGGLE -> if (player.playWhenReady) player.pause() else requestRemotePlay(playable)
++      ACTION_SEEK_FORWARD -> seekForward()
++      ACTION_SEEK_BACKWARD -> seekBackward()
++      ACTION_NEXT_TRACK -> nextTrack()
++      ACTION_PREVIOUS_TRACK -> previousTrack()
++      else -> return false
+     }
++    return true
++  }
++
++  internal fun widgetState(): CovePlayerWidget.State? {
++    val player = sessionMetadataPlayer ?: return null
++    if (player.currentMediaItem == null) return null
++    val metadata = player.mediaMetadata
++    return CovePlayerWidget.State(
++      metadata.title,
++      metadata.artist,
++      currentArtwork?.takeIf { metadata.artworkUri?.toString() == currentArtworkUrl?.toString() },
++      player.playWhenReady,
++      player.hasPreviousMediaItem(),
++      player.hasNextMediaItem(),
++      player.isPlaying,
++      player.duration
++    )
+   }
+
 -  private fun buildPlaceholderNotification(): Notification =
 -    NotificationCompat.Builder(this, CHANNEL_ID)
 -      .setSmallIcon(androidx.media3.session.R.drawable.media3_icon_circular_play)
@@ -378,7 +453,8 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
 -      .setSilent(true)
 -      .setShowWhen(false)
 -      .build()
--
++  internal fun widgetPosition(): Long = sessionMetadataPlayer?.currentPosition ?: 0L
+
    override fun onCreate() {
      super.onCreate()
      audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -393,6 +469,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
 +      .build()
 +    mediaSession = session
 +    addSession(session)
++    CovePlayerWidget.attach(this)
 +    CarMediaBridge.catalogChanged = {
 +      mediaCallback.clearCatalog(mediaSession)
 +      mediaSession?.notifyChildrenChanged(CarMediaBridge.ROOT, CarMediaBridge.rootItems.size, null)
@@ -406,7 +483,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
    }
  
    private fun shouldPlayInSilentMode(): Boolean {
-@@ -166,7 +168,9 @@ class AudioControlsService : MediaSessionService() {
+@@ -166,7 +188,9 @@ class AudioControlsService : MediaSessionService() {
    }
  
    private fun buildActionPendingIntent(action: String): PendingIntent {
@@ -417,7 +494,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
      return PendingIntent.getService(
        this,
        action.hashCode(),
-@@ -176,6 +180,7 @@ class AudioControlsService : MediaSessionService() {
+@@ -176,6 +200,7 @@ class AudioControlsService : MediaSessionService() {
    }
  
    private fun buildNotification(): Notification? {
@@ -425,7 +502,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
      val session = mediaSession ?: return null
  
      val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-@@ -370,9 +375,42 @@ class AudioControlsService : MediaSessionService() {
+@@ -370,9 +395,43 @@ class AudioControlsService : MediaSessionService() {
      } ?: postOrStartForegroundNotificationNow(startInForeground = false)
    }
  
@@ -455,6 +532,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
 +    startInForeground: Boolean,
 +    allowPlaceholder: Boolean = false
 +  ) {
++    CovePlayerWidget.refresh(this)
      val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 -    val notification = buildNotification() ?: return
 +    val notification = buildNotification() ?: if (allowPlaceholder) {
@@ -470,7 +548,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
  
      if (startInForeground) {
        try {
-@@ -401,7 +439,7 @@ class AudioControlsService : MediaSessionService() {
+@@ -401,7 +460,7 @@ class AudioControlsService : MediaSessionService() {
    }
  
    private fun resolveSessionPlayer(playable: LockScreenPlayable, options: AudioLockScreenOptions?): Player {
@@ -479,7 +557,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
      val isLive = options?.isLiveStream ?: playable.isLive
      val forwardMs = seekIntervalMs(options?.seekForwardIntervalSeconds)
      val backwardMs = seekIntervalMs(options?.seekBackwardIntervalSeconds)
-@@ -446,44 +484,29 @@ class AudioControlsService : MediaSessionService() {
+@@ -446,46 +505,33 @@ class AudioControlsService : MediaSessionService() {
      playable?.isActiveForLockScreen = true
  
      if (playable != null) {
@@ -540,9 +618,14 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
 +  }
 +
    private fun updateMetadataInternal(playable: LockScreenPlayable, metadata: Metadata?) {
-     if (playable != currentPlayable || metadata == currentMetadata) {
+-    if (playable != currentPlayable || metadata == currentMetadata) {
++    if (playable != currentPlayable || metadata == currentMetadata ||
++      (metadata?.mediaId != null && metadata.mediaId != playable.player.currentMediaItem?.mediaId)
++    ) {
        return
-@@ -498,22 +521,26 @@ class AudioControlsService : MediaSessionService() {
+     }
+     currentMetadata = metadata
+@@ -498,22 +544,27 @@ class AudioControlsService : MediaSessionService() {
      playable?.isActiveForLockScreen = false
      removePlayerListener()
      currentMetadata = null
@@ -554,6 +637,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
      playable?.assignBasicMediaSession()
      currentPlayable = null
 -    stopForeground(STOP_FOREGROUND_REMOVE)
++    CovePlayerWidget.refresh(this)
 +    if (handler.hasCallbacks(remotePlayTimeout)) {
 +      postOrStartForegroundNotificationNow(startInForeground = true, allowPlaceholder = true)
 +    } else {
@@ -576,7 +660,7 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
    }
  
    fun setPlayableMetadata(playable: LockScreenPlayable, metadata: Metadata?) {
-@@ -530,28 +557,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -530,28 +581,8 @@ class AudioControlsService : MediaSessionService() {
        currentOptions = options
        updateArtwork(metadata, postUpdate = false)
  
@@ -607,19 +691,45 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
      } else {
        setActivePlayableInternal(playable, metadata, options)
      }
-@@ -644,8 +651,9 @@ class AudioControlsService : MediaSessionService() {
+@@ -594,6 +625,7 @@ class AudioControlsService : MediaSessionService() {
+   private fun loadArtworkFromUrl(url: URL, callback: (Bitmap?) -> Unit) {
+     if (url != currentArtworkUrl) {
+       currentArtworkUrl = url
++      currentArtwork = null
+       artworkLoadJob?.cancel()
+
+       artworkLoadJob = scope.launch {
+@@ -625,9 +657,14 @@ class AudioControlsService : MediaSessionService() {
+     }
+
+     loadArtworkFromUrl(artworkUrl) { bitmap ->
+-      currentArtwork = bitmap
+-      postOrStartForegroundNotification(startInForeground = false)
++      handler.post {
++        if (currentArtworkUrl == artworkUrl) {
++          currentArtwork = bitmap
++          postOrStartForegroundNotification(startInForeground = false)
++        }
++      }
+     }
++    CovePlayerWidget.refresh(this)
+   }
+
+   private fun clearArtwork() {
+@@ -644,8 +681,10 @@ class AudioControlsService : MediaSessionService() {
    }
  
    override fun onDestroy() {
 -    super.onDestroy()
 -
++    CovePlayerWidget.detach(this)
 +    handler.removeCallbacks(remotePlayTimeout)
 +    CarMediaBridge.catalogChanged = null
 +    CarMediaBridge.queueChanged = null
      removePlayerListener()
      clearArtwork()
      scope.cancel()
-@@ -655,6 +663,8 @@ class AudioControlsService : MediaSessionService() {
+@@ -655,10 +694,20 @@ class AudioControlsService : MediaSessionService() {
      currentPlayable = null
      currentMetadata = null
      currentOptions = null
@@ -628,7 +738,19 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
    }
  
    private fun addPlayerListener(playable: LockScreenPlayable) {
-@@ -678,12 +688,12 @@ class AudioControlsService : MediaSessionService() {
+     val listener = object : Player.Listener {
++      override fun onEvents(player: Player, events: Player.Events) {
++        if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) {
++          CovePlayerWidget.refresh(this@AudioControlsService, force = true)
++        } else if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_IS_PLAYING_CHANGED)) {
++          CovePlayerWidget.refresh(this@AudioControlsService)
++        }
++      }
++
+       override fun onIsPlayingChanged(isPlaying: Boolean) {
+         updateSessionCustomLayout(isPlaying)
+         postOrStartForegroundNotification(startInForeground = false)
+@@ -678,16 +727,16 @@ class AudioControlsService : MediaSessionService() {
      val listener = playbackListener ?: return
      playbackListener = null
  
@@ -644,6 +766,11 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..e0e22bc59794d43598fc123d2e4839b5
      private const val CHANNEL_ID = "expo_audio_channel"
      private const val ACTION_PLAY = "expo.modules.audio.action.PLAY"
      private const val ACTION_PAUSE = "expo.modules.audio.action.PAUSE"
+-    private const val ACTION_TOGGLE = "expo.modules.audio.action.TOGGLE"
++    internal const val ACTION_TOGGLE = "expo.modules.audio.action.TOGGLE"
+
+     const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
+     const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"
 diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
 index ee83be1fa02e01f15d9040e6f5fedb3c7e1ac34a..672537523430dea6794c1b5a9422f01b3ed6eca1 100644
 --- a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
@@ -939,12 +1066,13 @@ index 0000000000000000000000000000000000000000..7ac5fd3a5aacaae2cf444186327cb701
 +}
 diff --git a/android/src/main/java/expo/modules/audio/service/CarSelectionPlayer.kt b/android/src/main/java/expo/modules/audio/service/CarSelectionPlayer.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1375945c19a1e300f888d80cdd717c4b4b591f6d
+index 0000000000000000000000000000000000000000..bdbe1dff90ba1e711283da9760e053a01725fa1d
 --- /dev/null
 +++ b/android/src/main/java/expo/modules/audio/service/CarSelectionPlayer.kt
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,68 @@
 +package expo.modules.audio.service
 +
++import androidx.media3.common.C
 +import androidx.media3.common.ForwardingPlayer
 +import androidx.media3.common.MediaItem
 +import androidx.media3.common.Player
@@ -956,6 +1084,17 @@ index 0000000000000000000000000000000000000000..1375945c19a1e300f888d80cdd717c4b
 +  private val onSelection: (String) -> Unit
 +) : ForwardingPlayer(player) {
 +  private var pendingSelection: String? = null
++
++  // Bluetooth reads the total from the legacy session's duration metadata. Publish
++  // the current item's estimate while ExoPlayer is still opening the stream.
++  override fun getDuration(): Long = durationOrEstimate(super.getDuration())
++
++  override fun getContentDuration(): Long = durationOrEstimate(super.getContentDuration())
++
++  private fun durationOrEstimate(duration: Long): Long {
++    if (duration != C.TIME_UNSET || isCurrentMediaItemLive) return duration
++    return currentMediaItem?.mediaMetadata?.durationMs ?: duration
++  }
 +
 +  override fun setMediaItem(mediaItem: MediaItem) = select(listOf(mediaItem))
 +
@@ -999,6 +1138,803 @@ index 0000000000000000000000000000000000000000..1375945c19a1e300f888d80cdd717c4b
 +    if (pendingSelection == null) super.seekToDefaultPosition()
 +  }
 +}
+diff --git a/android/src/main/java/expo/modules/audio/service/CovePlayerWidget.kt b/android/src/main/java/expo/modules/audio/service/CovePlayerWidget.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5dfc34cac06b8f45b846e9041acbaaa40062f3b
+--- /dev/null
++++ b/android/src/main/java/expo/modules/audio/service/CovePlayerWidget.kt
+@@ -0,0 +1,301 @@
++package expo.modules.audio.service
++
++import android.app.PendingIntent
++import android.appwidget.AppWidgetManager
++import android.appwidget.AppWidgetProvider
++import android.content.BroadcastReceiver
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.content.res.ColorStateList
++import android.graphics.Bitmap
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.os.PowerManager
++import android.os.SystemClock
++import android.text.format.DateUtils
++import android.util.TypedValue
++import android.view.View
++import android.widget.RemoteViews
++import androidx.core.content.ContextCompat
++import expo.modules.audio.R
++
++class CovePlayerWidget : AppWidgetProvider() {
++  override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
++    refresh(context, ids)
++  }
++
++  override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
++    refresh(context, intArrayOf(id))
++  }
++
++  override fun onDeleted(context: Context, ids: IntArray) {
++    val preferences = themePreferences(context).edit()
++    for (id in ids) preferences.remove(themeKey(id))
++    preferences.apply()
++  }
++
++  override fun onReceive(context: Context, intent: Intent) {
++    super.onReceive(context, intent)
++    when (intent.action) {
++      AudioControlsService.ACTION_TOGGLE,
++      AudioControlsService.ACTION_PREVIOUS_TRACK,
++      AudioControlsService.ACTION_NEXT_TRACK -> {
++        if (service?.runPlaybackAction(intent.action.orEmpty()) != true) refresh(context, force = true)
++      }
++    }
++  }
++
++  internal data class State(
++    val title: CharSequence?,
++    val artist: CharSequence?,
++    val artwork: Bitmap?,
++    val playing: Boolean,
++    val hasPrevious: Boolean,
++    val hasNext: Boolean,
++    val advancing: Boolean,
++    val durationMs: Long
++  )
++
++  companion object {
++    private const val THEME_PREFERENCES = "cove-player-widget"
++    private const val THEME_KEY = "theme"
++    private const val ARTWORK_PIXELS = 256
++    private const val PROGRESS_INTERVAL_MS = 10_000L
++    private const val PROGRESS_STEPS = 1000
++    private var service: AudioControlsService? = null
++    private var lastState: State? = null
++    private val handler = Handler(Looper.getMainLooper())
++    private val progressTick = Runnable { service?.let(::updateProgress) }
++    private val screenReceiver = object : BroadcastReceiver() {
++      override fun onReceive(context: Context, intent: Intent) {
++        if (intent.action == Intent.ACTION_SCREEN_OFF) handler.removeCallbacks(progressTick)
++        if (intent.action == Intent.ACTION_SCREEN_ON) refresh(context, force = true)
++      }
++    }
++
++    private fun themePreferences(context: Context) =
++      context.getSharedPreferences(THEME_PREFERENCES, Context.MODE_PRIVATE)
++
++    private fun themeKey(id: Int) = "$THEME_KEY:$id"
++
++    internal fun theme(context: Context, id: Int): String {
++      val preferences = themePreferences(context)
++      // Use the previous app-wide choice as a default for widgets without an override.
++      return preferences.getString(themeKey(id), null) ?: preferences.getString(THEME_KEY, "system") ?: "system"
++    }
++
++    internal fun setTheme(context: Context, id: Int, theme: String) {
++      require(theme == "system" || theme == "light" || theme == "dark")
++      themePreferences(context).edit().putString(themeKey(id), theme).apply()
++      refresh(context, intArrayOf(id))
++    }
++
++    internal fun attach(service: AudioControlsService) {
++      this.service = service
++      ContextCompat.registerReceiver(
++        service,
++        screenReceiver,
++        IntentFilter().apply {
++          addAction(Intent.ACTION_SCREEN_ON)
++          addAction(Intent.ACTION_SCREEN_OFF)
++        },
++        ContextCompat.RECEIVER_NOT_EXPORTED
++      )
++    }
++
++    internal fun detach(service: AudioControlsService) {
++      if (this.service !== service) return
++      service.unregisterReceiver(screenReceiver)
++      this.service = null
++      refresh(service, force = true)
++    }
++
++    internal fun refresh(context: Context, ids: IntArray? = null, force: Boolean = false) {
++      val state = service?.widgetState()
++      if (ids == null && !force && lastState == state) return
++      val manager = AppWidgetManager.getInstance(context)
++      val widgets = ids ?: widgetIds(context, manager)
++      if (ids == null) lastState = state
++      if (widgets.isEmpty()) {
++        handler.removeCallbacks(progressTick)
++        return
++      }
++      val position = service?.widgetPosition() ?: 0L
++      val cover = state?.artwork?.let(::scaleArtwork)
++      for (id in widgets) {
++        val options = manager.getAppWidgetOptions(id)
++        val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(230)
++        val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 64)
++        val compact = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 64) < 76
++        manager.updateAppWidget(id, views(context, state, position, cover, width, height, compact, theme(context, id)))
++      }
++      scheduleProgress(context, state)
++    }
++
++    private fun updateProgress(service: AudioControlsService) {
++      val state = service.widgetState() ?: return
++      if (!state.advancing || state.durationMs <= 0 || !screenOn(service)) return
++      val manager = AppWidgetManager.getInstance(service)
++      val widgets = widgetIds(service, manager)
++      if (widgets.isEmpty()) return
++      val update = RemoteViews(service.packageName, R.layout.cove_player_widget)
++      update.setPosition(service.widgetPosition(), state.durationMs, advancing = true)
++      manager.partiallyUpdateAppWidget(widgets, update)
++      scheduleProgress(service, state)
++    }
++
++    private fun widgetIds(context: Context, manager: AppWidgetManager): IntArray =
++      manager.getAppWidgetIds(ComponentName(context, CovePlayerWidget::class.java))
++
++    private fun screenOn(context: Context): Boolean =
++      context.getSystemService(PowerManager::class.java)?.isInteractive == true
++
++    private fun scheduleProgress(context: Context, state: State?) {
++      handler.removeCallbacks(progressTick)
++      if (state?.advancing == true && state.durationMs > 0 && screenOn(context)) {
++        handler.postDelayed(progressTick, PROGRESS_INTERVAL_MS)
++      }
++    }
++
++    private fun RemoteViews.setPosition(position: Long, duration: Long, advancing: Boolean) {
++      val elapsed = position.coerceIn(0L, duration.coerceAtLeast(0L))
++      val fraction = if (duration > 0) elapsed.toDouble() / duration else 0.0
++      setProgressBar(R.id.cove_widget_progress, PROGRESS_STEPS, (fraction * PROGRESS_STEPS).toInt(), false)
++      setChronometer(
++        R.id.cove_widget_elapsed,
++        SystemClock.elapsedRealtime() - elapsed,
++        null,
++        duration > 0 && advancing
++      )
++    }
++
++    private fun scaleArtwork(bitmap: Bitmap): Bitmap {
++      val scale = ARTWORK_PIXELS.toFloat() / maxOf(bitmap.width, bitmap.height)
++      return if (scale >= 1f) bitmap else Bitmap.createScaledBitmap(
++        bitmap,
++        (bitmap.width * scale).toInt().coerceAtLeast(1),
++        (bitmap.height * scale).toInt().coerceAtLeast(1),
++        true
++      )
++    }
++
++    private fun RemoteViews.applyTheme(context: Context, theme: String) {
++      fun tint(view: Int, method: String, light: Int, dark: Int) {
++        val lightTint = ColorStateList.valueOf(context.getColor(light))
++        val darkTint = ColorStateList.valueOf(context.getColor(dark))
++        when (theme) {
++          "light" -> setColorStateList(view, method, lightTint)
++          "dark" -> setColorStateList(view, method, darkTint)
++          else -> setColorStateList(view, method, lightTint, darkTint)
++        }
++      }
++
++      fun text(view: Int, light: Int, dark: Int) {
++        val lightColor = context.getColor(light)
++        val darkColor = context.getColor(dark)
++        when (theme) {
++          "light" -> setTextColor(view, lightColor)
++          "dark" -> setTextColor(view, darkColor)
++          else -> setColorInt(view, "setTextColor", lightColor, darkColor)
++        }
++      }
++
++      tint(R.id.cove_widget_root, "setBackgroundTintList", R.color.cove_widget_surface, R.color.cove_widget_dark_surface)
++      tint(R.id.cove_widget_cover, "setBackgroundTintList", R.color.cove_widget_secondary, R.color.cove_widget_dark_secondary)
++      tint(R.id.cove_widget_placeholder, "setImageTintList", R.color.cove_widget_primary, R.color.cove_widget_dark_primary)
++      tint(R.id.cove_widget_play, "setBackgroundTintList", R.color.cove_widget_primary, R.color.cove_widget_dark_primary)
++      tint(R.id.cove_widget_play, "setImageTintList", R.color.cove_widget_surface, R.color.cove_widget_dark_on_primary)
++      for (view in intArrayOf(R.id.cove_widget_previous, R.id.cove_widget_next)) {
++        tint(view, "setImageTintList", R.color.cove_widget_text, R.color.cove_widget_dark_text)
++      }
++      tint(R.id.cove_widget_progress, "setProgressTintList", R.color.cove_widget_primary, R.color.cove_widget_dark_primary)
++      tint(R.id.cove_widget_progress, "setProgressBackgroundTintList", R.color.cove_widget_line, R.color.cove_widget_dark_line)
++      text(R.id.cove_widget_title, R.color.cove_widget_text, R.color.cove_widget_dark_text)
++      for (view in intArrayOf(R.id.cove_widget_artist, R.id.cove_widget_elapsed, R.id.cove_widget_duration)) {
++        text(view, R.color.cove_widget_muted, R.color.cove_widget_dark_muted)
++      }
++    }
++
++    private fun views(
++      context: Context,
++      state: State?,
++      position: Long,
++      cover: Bitmap?,
++      width: Int,
++      height: Int,
++      compact: Boolean,
++      theme: String
++    ): RemoteViews {
++      val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
++        PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
++      }
++      return RemoteViews(context.packageName, R.layout.cove_player_widget).apply {
++        setOnClickPendingIntent(R.id.cove_widget_root, open)
++        setTextViewText(R.id.cove_widget_title, state?.title ?: context.getString(R.string.cove_widget_app_name))
++        setTextViewText(R.id.cove_widget_artist, state?.artist ?: context.getString(R.string.cove_widget_open_app))
++        val artworkWidth = minOf(height.coerceAtLeast(48), (width * 0.27f).toInt(), (width - 195).coerceAtLeast(42))
++        setViewLayoutWidth(R.id.cove_widget_cover, artworkWidth.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
++        val controlsWidth = if (state == null) 52f else (width * 0.41f).coerceIn(134f, 188f)
++        setViewLayoutWidth(R.id.cove_widget_controls, controlsWidth, TypedValue.COMPLEX_UNIT_DIP)
++        setViewVisibility(R.id.cove_widget_artwork, if (cover == null) View.GONE else View.VISIBLE)
++        setViewVisibility(R.id.cove_widget_placeholder, if (cover == null) View.VISIBLE else View.GONE)
++        if (cover != null) setImageViewBitmap(R.id.cove_widget_artwork, cover)
++
++        val duration = state?.durationMs ?: 0L
++        setViewVisibility(R.id.cove_widget_timeline, if (duration > 0) View.VISIBLE else View.GONE)
++        setTextViewText(R.id.cove_widget_duration, DateUtils.formatElapsedTime(duration.coerceAtLeast(0L) / 1000))
++        setPosition(position, duration, state?.advancing == true)
++        val insetTimeline = compact && duration > 0
++        setViewLayoutMargin(
++          R.id.cove_widget_timeline,
++          RemoteViews.MARGIN_END,
++          if (insetTimeline) controlsWidth else 0f,
++          TypedValue.COMPLEX_UNIT_DIP
++        )
++        val textPadding = if (insetTimeline) (12 * context.resources.displayMetrics.density).toInt() else 0
++        setViewPadding(R.id.cove_widget_track_text, 0, 0, 0, textPadding)
++        val timeLabels = !insetTimeline || width - artworkWidth - controlsWidth >= 108
++        setViewVisibility(R.id.cove_widget_elapsed, if (timeLabels) View.VISIBLE else View.GONE)
++        setViewVisibility(R.id.cove_widget_duration, if (timeLabels) View.VISIBLE else View.GONE)
++
++        val playing = state?.playing == true
++        setImageViewResource(R.id.cove_widget_play, if (playing) R.drawable.cove_widget_pause else R.drawable.cove_widget_play)
++        val playLabel = when {
++          state == null -> R.string.cove_widget_open_app
++          playing -> R.string.cove_widget_pause
++          else -> R.string.cove_widget_play
++        }
++        setContentDescription(R.id.cove_widget_play, context.getString(playLabel))
++        setOnClickPendingIntent(
++          R.id.cove_widget_play,
++          if (state == null) open else action(context, AudioControlsService.ACTION_TOGGLE)
++        )
++
++        setViewVisibility(R.id.cove_widget_previous_slot, if (state == null) View.GONE else View.VISIBLE)
++        setViewVisibility(R.id.cove_widget_next_slot, if (state == null) View.GONE else View.VISIBLE)
++        setInt(R.id.cove_widget_previous, "setImageAlpha", if (state?.hasPrevious == true) 255 else 90)
++        setInt(R.id.cove_widget_next, "setImageAlpha", if (state?.hasNext == true) 255 else 90)
++        setOnClickPendingIntent(
++          R.id.cove_widget_previous,
++          if (state?.hasPrevious == true) action(context, AudioControlsService.ACTION_PREVIOUS_TRACK) else null
++        )
++        setOnClickPendingIntent(
++          R.id.cove_widget_next,
++          if (state?.hasNext == true) action(context, AudioControlsService.ACTION_NEXT_TRACK) else null
++        )
++        applyTheme(context, theme)
++      }
++    }
++
++    private fun action(context: Context, action: String): PendingIntent =
++      PendingIntent.getBroadcast(
++        context,
++        0,
++        Intent(context, CovePlayerWidget::class.java).setAction(action),
++        PendingIntent.FLAG_IMMUTABLE
++      )
++  }
++}
+diff --git a/android/src/main/java/expo/modules/audio/service/CoveWidgetSettingsActivity.kt b/android/src/main/java/expo/modules/audio/service/CoveWidgetSettingsActivity.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9fa1251f61ff78ae35cfd3f2c19d5b7cdbb1af06
+--- /dev/null
++++ b/android/src/main/java/expo/modules/audio/service/CoveWidgetSettingsActivity.kt
+@@ -0,0 +1,54 @@
++package expo.modules.audio.service
++
++import android.app.Activity
++import android.app.AlertDialog
++import android.appwidget.AppWidgetManager
++import android.content.ComponentName
++import android.content.Intent
++import android.os.Bundle
++import expo.modules.audio.R
++
++class CoveWidgetSettingsActivity : Activity() {
++  private val choices = listOf(
++    "system" to R.string.cove_widget_theme_system,
++    "light" to R.string.cove_widget_theme_light,
++    "dark" to R.string.cove_widget_theme_dark
++  )
++  private var selection = 0
++
++  override fun onCreate(savedInstanceState: Bundle?) {
++    super.onCreate(savedInstanceState)
++    val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
++    val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
++    setResult(RESULT_CANCELED, result)
++    val widget = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)
++    if (widget?.provider != ComponentName(this, CovePlayerWidget::class.java)) {
++      finish()
++      return
++    }
++
++    val savedTheme = savedInstanceState?.getString(SELECTED_THEME) ?: CovePlayerWidget.theme(this, id)
++    selection = choices.indexOfFirst { it.first == savedTheme }.coerceAtLeast(0)
++    val labels = choices.map { getString(it.second) }.toTypedArray()
++    AlertDialog.Builder(this)
++      .setTitle(R.string.cove_widget_theme_title)
++      .setSingleChoiceItems(labels, selection) { _, selected -> selection = selected }
++      .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
++      .setPositiveButton(R.string.cove_widget_theme_save) { _, _ ->
++        CovePlayerWidget.setTheme(this, id, choices[selection].first)
++        setResult(RESULT_OK, result)
++        finish()
++      }
++      .setOnCancelListener { finish() }
++      .show()
++  }
++
++  override fun onSaveInstanceState(outState: Bundle) {
++    outState.putString(SELECTED_THEME, choices[selection].first)
++    super.onSaveInstanceState(outState)
++  }
++
++  companion object {
++    private const val SELECTED_THEME = "selected_theme"
++  }
++}
+diff --git a/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt b/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
+index 18203a364d17dcf3de95d22a20175308e3363889..d9e51d98a369eaeb84b83ead5c2b27ccbc58f3fd 100644
+--- a/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
++++ b/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
+@@ -27,6 +27,14 @@ internal class MetadataInjectingPlayer(
+       listeners.getOrPut(listener) { MetadataForwardingListener(listener) }
+     }
+     super.addListener(forwardingListener)
++    // Media3 starts periodic position updates on onIsPlayingChanged. Attaching an
++    // already playing playlist to the session can miss that initial event.
++    if (isPlaying) {
++      handler.post {
++        val stillAttached = synchronized(listeners) { listeners[listener] === forwardingListener }
++        if (stillAttached && isPlaying) listener.onIsPlayingChanged(true)
++      }
++    }
+   }
+
+   override fun removeListener(listener: Player.Listener) {
+@@ -37,13 +45,15 @@ internal class MetadataInjectingPlayer(
+   }
+
+   override fun getMediaMetadata(): MediaMetadata {
+-    val metadata = injectedMetadata
+-    return super.getMediaMetadata()
+-      .buildUpon()
+-      .setTitle(metadata?.title)
+-      .setArtist(metadata?.artist)
+-      .setAlbumTitle(metadata?.albumTitle)
+-      .setArtworkUri(metadata?.artworkUrl?.toString()?.toUri())
++    val base = super.getMediaMetadata()
++    val metadata = injectedMetadata ?: return base
++    // The native playlist can advance while JS is still reporting the previous item.
++    if (metadata.mediaId != null && metadata.mediaId != currentMediaItem?.mediaId) return base
++    return base.buildUpon()
++      .setTitle(metadata.title)
++      .setArtist(metadata.artist)
++      .setAlbumTitle(metadata.albumTitle)
++      .setArtworkUri(metadata.artworkUrl?.toString()?.toUri())
+       .setArtworkData(null, null)
+       .build()
+   }
+diff --git a/android/src/main/res/drawable/cove_widget_button.xml b/android/src/main/res/drawable/cove_widget_button.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..06e59bb902a1066c27a81edc644bdb7a309421c3
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_button.xml
+@@ -0,0 +1,4 @@
++<shape xmlns:android="http://schemas.android.com/apk/res/android">
++  <solid android:color="@color/cove_widget_primary" />
++  <corners android:radius="24dp" />
++</shape>
+diff --git a/android/src/main/res/drawable/cove_widget_card.xml b/android/src/main/res/drawable/cove_widget_card.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..99a540026e946d2aa5ed25197fefc7b2792a9517
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_card.xml
+@@ -0,0 +1,4 @@
++<shape xmlns:android="http://schemas.android.com/apk/res/android">
++  <solid android:color="@color/cove_widget_surface" />
++  <corners android:radius="22dp" />
++</shape>
+diff --git a/android/src/main/res/drawable/cove_widget_cover.xml b/android/src/main/res/drawable/cove_widget_cover.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8aeef33780bc8084d933bb7ab8421173ee79010
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_cover.xml
+@@ -0,0 +1,4 @@
++<shape xmlns:android="http://schemas.android.com/apk/res/android">
++  <solid android:color="@color/cove_widget_secondary" />
++  <corners android:radius="11dp" />
++</shape>
+diff --git a/android/src/main/res/drawable/cove_widget_next.xml b/android/src/main/res/drawable/cove_widget_next.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7dcf395fe5a5820d62bf84b711e9b0ca1efdd1d6
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_next.xml
+@@ -0,0 +1,7 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++  android:width="22dp"
++  android:height="22dp"
++  android:viewportWidth="24"
++  android:viewportHeight="24">
++  <path android:fillColor="@color/cove_widget_text" android:pathData="M17,5h2v14h-2z M5,5v14l11,-7z" />
++</vector>
+diff --git a/android/src/main/res/drawable/cove_widget_note.xml b/android/src/main/res/drawable/cove_widget_note.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..86559f650bd0370d32d3dcbf34c485191f65a8cf
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_note.xml
+@@ -0,0 +1,7 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++  android:width="22dp"
++  android:height="22dp"
++  android:viewportWidth="24"
++  android:viewportHeight="24">
++  <path android:fillColor="@color/cove_widget_primary" android:pathData="M10,4h10v3h-7v9a3.5,3.5 0,1 1,-3 -3.46z" />
++</vector>
+diff --git a/android/src/main/res/drawable/cove_widget_pause.xml b/android/src/main/res/drawable/cove_widget_pause.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5c05d3d3a2f6f1d26b90c3c2f874fd0e403ca59
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_pause.xml
+@@ -0,0 +1,7 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++  android:width="22dp"
++  android:height="22dp"
++  android:viewportWidth="24"
++  android:viewportHeight="24">
++  <path android:fillColor="@color/cove_widget_surface" android:pathData="M7,5h4v14H7z M13,5h4v14h-4z" />
++</vector>
+diff --git a/android/src/main/res/drawable/cove_widget_play.xml b/android/src/main/res/drawable/cove_widget_play.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f967ffdb7047983c4db8b8c6ba7ff51bd4471bd
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_play.xml
+@@ -0,0 +1,7 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++  android:width="22dp"
++  android:height="22dp"
++  android:viewportWidth="24"
++  android:viewportHeight="24">
++  <path android:fillColor="@color/cove_widget_surface" android:pathData="M8,5v14l12,-7z" />
++</vector>
+diff --git a/android/src/main/res/drawable/cove_widget_previous.xml b/android/src/main/res/drawable/cove_widget_previous.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b3c556842d382f18cde8466e8c63bdf171f5eda
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_previous.xml
+@@ -0,0 +1,7 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++  android:width="22dp"
++  android:height="22dp"
++  android:viewportWidth="24"
++  android:viewportHeight="24">
++  <path android:fillColor="@color/cove_widget_text" android:pathData="M5,5h2v14H5z M19,5v14L8,12z" />
++</vector>
+diff --git a/android/src/main/res/drawable/cove_widget_skip_button.xml b/android/src/main/res/drawable/cove_widget_skip_button.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0042f149820bb9d0b03d4cbaa38e8337d60df1b
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_skip_button.xml
+@@ -0,0 +1,8 @@
++<ripple xmlns:android="http://schemas.android.com/apk/res/android"
++  android:color="@color/cove_widget_blush">
++  <item android:id="@android:id/mask">
++    <shape android:shape="oval">
++      <solid android:color="@color/cove_widget_surface" />
++    </shape>
++  </item>
++</ripple>
+diff --git a/android/src/main/res/drawable/cove_widget_timeline.xml b/android/src/main/res/drawable/cove_widget_timeline.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e458735a480607f4e486867e85a44c8f22a2836
+--- /dev/null
++++ b/android/src/main/res/drawable/cove_widget_timeline.xml
+@@ -0,0 +1,16 @@
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++  <item android:id="@android:id/background">
++    <shape>
++      <corners android:radius="2dp" />
++      <solid android:color="@color/cove_widget_line" />
++    </shape>
++  </item>
++  <item android:id="@android:id/progress">
++    <clip>
++      <shape>
++        <corners android:radius="2dp" />
++        <solid android:color="@color/cove_widget_primary" />
++      </shape>
++    </clip>
++  </item>
++</layer-list>
+diff --git a/android/src/main/res/layout/cove_player_widget.xml b/android/src/main/res/layout/cove_player_widget.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c1c151bba58b2cdae9e3e25678962ff4964b171
+--- /dev/null
++++ b/android/src/main/res/layout/cove_player_widget.xml
+@@ -0,0 +1,177 @@
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++  android:id="@+id/cove_widget_root"
++  android:layout_width="match_parent"
++  android:layout_height="match_parent"
++  android:background="@drawable/cove_widget_card"
++  android:clipToOutline="true"
++  android:forceDarkAllowed="false"
++  android:orientation="horizontal">
++
++  <FrameLayout
++    android:id="@+id/cove_widget_cover"
++    android:layout_width="64dp"
++    android:layout_height="match_parent"
++    android:background="@drawable/cove_widget_cover"
++    android:importantForAccessibility="noHideDescendants">
++
++    <ImageView
++      android:id="@+id/cove_widget_placeholder"
++      android:layout_width="28dp"
++      android:layout_height="28dp"
++      android:layout_gravity="center"
++      android:src="@drawable/cove_widget_note" />
++
++    <ImageView
++      android:id="@+id/cove_widget_artwork"
++      android:layout_width="match_parent"
++      android:layout_height="match_parent"
++      android:scaleType="centerCrop"
++      android:visibility="gone" />
++  </FrameLayout>
++
++  <FrameLayout
++    android:layout_width="0dp"
++    android:layout_height="match_parent"
++    android:layout_weight="1"
++    android:paddingStart="10dp"
++    android:paddingEnd="10dp">
++
++    <LinearLayout
++      android:layout_width="match_parent"
++      android:layout_height="match_parent"
++      android:gravity="center_vertical"
++      android:orientation="horizontal">
++
++      <LinearLayout
++        android:id="@+id/cove_widget_track_text"
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_marginEnd="4dp"
++        android:layout_weight="1"
++        android:orientation="vertical">
++
++        <TextView
++          android:id="@+id/cove_widget_title"
++          android:layout_width="match_parent"
++          android:layout_height="wrap_content"
++          android:ellipsize="end"
++          android:fontFamily="sans-serif-medium"
++          android:maxLines="1"
++          android:text="@string/cove_widget_app_name"
++          android:textColor="@color/cove_widget_text"
++          android:textSize="14sp" />
++
++        <TextView
++          android:id="@+id/cove_widget_artist"
++          android:layout_width="match_parent"
++          android:layout_height="wrap_content"
++          android:ellipsize="end"
++          android:maxLines="1"
++          android:text="@string/cove_widget_open_app"
++          android:textColor="@color/cove_widget_muted"
++          android:textSize="12sp" />
++      </LinearLayout>
++
++      <LinearLayout
++        android:id="@+id/cove_widget_controls"
++        android:layout_width="154dp"
++        android:layout_height="wrap_content"
++        android:gravity="center_vertical"
++        android:orientation="horizontal">
++
++        <FrameLayout
++          android:id="@+id/cove_widget_previous_slot"
++          android:layout_width="0dp"
++          android:layout_height="44dp"
++          android:layout_weight="1">
++
++          <ImageButton
++            android:id="@+id/cove_widget_previous"
++            android:layout_width="44dp"
++            android:layout_height="44dp"
++            android:layout_gravity="center"
++            android:background="@drawable/cove_widget_skip_button"
++            android:contentDescription="@string/cove_widget_previous"
++            android:padding="0dp"
++            android:scaleType="center"
++            android:src="@drawable/cove_widget_previous" />
++        </FrameLayout>
++
++        <FrameLayout
++          android:layout_width="0dp"
++          android:layout_height="44dp"
++          android:layout_weight="1">
++
++          <ImageButton
++            android:id="@+id/cove_widget_play"
++            android:layout_width="44dp"
++            android:layout_height="44dp"
++            android:layout_gravity="center"
++            android:background="@drawable/cove_widget_button"
++            android:contentDescription="@string/cove_widget_play"
++            android:padding="0dp"
++            android:scaleType="center"
++            android:src="@drawable/cove_widget_play" />
++        </FrameLayout>
++
++        <FrameLayout
++          android:id="@+id/cove_widget_next_slot"
++          android:layout_width="0dp"
++          android:layout_height="44dp"
++          android:layout_weight="1">
++
++          <ImageButton
++            android:id="@+id/cove_widget_next"
++            android:layout_width="44dp"
++            android:layout_height="44dp"
++            android:layout_gravity="center"
++            android:background="@drawable/cove_widget_skip_button"
++            android:contentDescription="@string/cove_widget_next"
++            android:padding="0dp"
++            android:scaleType="center"
++            android:src="@drawable/cove_widget_next" />
++        </FrameLayout>
++      </LinearLayout>
++    </LinearLayout>
++
++    <LinearLayout
++      android:id="@+id/cove_widget_timeline"
++      android:layout_width="match_parent"
++      android:layout_height="wrap_content"
++      android:layout_gravity="bottom"
++      android:layout_marginBottom="4dp"
++      android:gravity="center_vertical"
++      android:orientation="horizontal"
++      android:visibility="gone">
++
++      <Chronometer
++        android:id="@+id/cove_widget_elapsed"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:fontFamily="monospace"
++        android:includeFontPadding="false"
++        android:textColor="@color/cove_widget_muted"
++        android:textSize="10sp" />
++
++      <ProgressBar
++        android:id="@+id/cove_widget_progress"
++        style="?android:attr/progressBarStyleHorizontal"
++        android:layout_width="0dp"
++        android:layout_height="3dp"
++        android:layout_marginStart="6dp"
++        android:layout_marginEnd="6dp"
++        android:layout_weight="1"
++        android:importantForAccessibility="no"
++        android:progressDrawable="@drawable/cove_widget_timeline" />
++
++      <TextView
++        android:id="@+id/cove_widget_duration"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:fontFamily="monospace"
++        android:includeFontPadding="false"
++        android:textColor="@color/cove_widget_muted"
++        android:textSize="10sp" />
++    </LinearLayout>
++  </FrameLayout>
++</LinearLayout>
+diff --git a/android/src/main/res/values/cove_widget_colors.xml b/android/src/main/res/values/cove_widget_colors.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd915e23cb31bb1851485bb2c087c55010f47c7d
+--- /dev/null
++++ b/android/src/main/res/values/cove_widget_colors.xml
+@@ -0,0 +1,16 @@
++<resources>
++  <color name="cove_widget_surface">#FFFFFF</color>
++  <color name="cove_widget_text">#19191D</color>
++  <color name="cove_widget_muted">#64646E</color>
++  <color name="cove_widget_line">#E7E7EB</color>
++  <color name="cove_widget_primary">#C91C49</color>
++  <color name="cove_widget_secondary">#F2F2F5</color>
++  <color name="cove_widget_blush">#FBEAF0</color>
++  <color name="cove_widget_dark_surface">#221B24</color>
++  <color name="cove_widget_dark_text">#FFF6FB</color>
++  <color name="cove_widget_dark_muted">#D8C6D3</color>
++  <color name="cove_widget_dark_line">#4B3B4B</color>
++  <color name="cove_widget_dark_primary">#FFB7CF</color>
++  <color name="cove_widget_dark_secondary">#382B3D</color>
++  <color name="cove_widget_dark_on_primary">#301320</color>
++</resources>
+diff --git a/android/src/main/res/values/cove_widget_strings.xml b/android/src/main/res/values/cove_widget_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..31dc78a7e67dee0658af0fbeddf77ec295f6327b
+--- /dev/null
++++ b/android/src/main/res/values/cove_widget_strings.xml
+@@ -0,0 +1,14 @@
++<resources>
++  <string name="cove_player_widget_name">Cove Player</string>
++  <string name="cove_widget_app_name">Cove</string>
++  <string name="cove_widget_open_app">Open Cove</string>
++  <string name="cove_widget_previous">Previous track</string>
++  <string name="cove_widget_play">Play</string>
++  <string name="cove_widget_pause">Pause</string>
++  <string name="cove_widget_next">Next track</string>
++  <string name="cove_widget_theme_title">Player widget theme</string>
++  <string name="cove_widget_theme_system">Follow system</string>
++  <string name="cove_widget_theme_light">Always light</string>
++  <string name="cove_widget_theme_dark">Always dark</string>
++  <string name="cove_widget_theme_save">Save</string>
++</resources>
+diff --git a/android/src/main/res/values/cove_widget_styles.xml b/android/src/main/res/values/cove_widget_styles.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a061882146fe5c7ccc0c56204dbb31b68b20b5b
+--- /dev/null
++++ b/android/src/main/res/values/cove_widget_styles.xml
+@@ -0,0 +1,7 @@
++<resources>
++  <style name="CoveWidgetSettings" parent="android:style/Theme.DeviceDefault.NoActionBar">
++    <item name="android:windowIsTranslucent">true</item>
++    <item name="android:windowBackground">@android:color/transparent</item>
++    <item name="android:windowNoTitle">true</item>
++  </style>
++</resources>
+diff --git a/android/src/main/res/xml/cove_player_widget.xml b/android/src/main/res/xml/cove_player_widget.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..64b1264ec90d06f7a753c47f829718fe0e21c2c5
+--- /dev/null
++++ b/android/src/main/res/xml/cove_player_widget.xml
+@@ -0,0 +1,13 @@
++<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
++  android:minWidth="230dp"
++  android:minHeight="58dp"
++  android:targetCellWidth="4"
++  android:targetCellHeight="1"
++  android:minResizeWidth="230dp"
++  android:configure="expo.modules.audio.service.CoveWidgetSettingsActivity"
++  android:widgetFeatures="reconfigurable|configuration_optional"
++  android:initialLayout="@layout/cove_player_widget"
++  android:previewLayout="@layout/cove_player_widget"
++  android:resizeMode="horizontal"
++  android:updatePeriodMillis="0"
++  android:widgetCategory="home_screen" />
 diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
 index 6d26c72148005a36361168310dca6ebdeead8d85..d49f34158d4442072ce9c8321a262e8beeb7a260 100644
 --- a/ios/AudioModule.swift

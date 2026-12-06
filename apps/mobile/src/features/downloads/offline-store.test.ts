@@ -31,7 +31,8 @@ vi.mock('expo-sqlite', () => ({
     execAsync: async (sql: string) => {
       state.db!.exec(sql);
     },
-    getAllAsync: async (sql: string) => state.db!.prepare(sql).all(),
+    getAllAsync: async (sql: string, ...args: string[]) =>
+      state.db!.prepare(sql).all(...args),
     getFirstAsync: async (sql: string, ...args: string[]) =>
       state.db!.prepare(sql).get(...args),
     runAsync: async (sql: string, ...args: string[]) =>
@@ -286,6 +287,79 @@ describe('offline media lifecycle', () => {
     expect(media.localUri('account', song.id)).toBe(original);
     expect((await media.list('account'))[0]?.quality).toBe('original');
   });
+  it('uses a fresh stream request and reports the new file after a re-download', async () => {
+    respond();
+    const media = await store();
+    const url = 'https://server/stream?token=secret';
+    const listener = vi.fn();
+    await media.download('account', song, 'original', url);
+    const original = media.localUri('account', song.id)!;
+    const unsubscribe = media.subscribe('account', listener);
+    const updated = new TextEncoder().encode(
+      'fLaCnew-version-0123456789012345',
+    );
+    respond(updated);
+    await media.download('account', song, 'original', url);
+    const requests = state.fetch.mock.calls.map(([url]) => new URL(url));
+    expect(
+      new Set(
+        requests.map((request) => request.searchParams.get('_coveDownload')),
+      ).size,
+    ).toBe(2);
+    expect(requests[1]?.searchParams.get('token')).toBe('secret');
+    expect(state.fetch.mock.calls[1]?.[1]).toMatchObject({
+      headers: { 'Cache-Control': 'no-cache, no-store' },
+    });
+    expect(readFileSync(media.localUri('account', song.id)!)).toEqual(
+      Buffer.from(updated),
+    );
+    expect(existsSync(original)).toBe(true);
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith(song, song.id);
+    unsubscribe();
+  });
+  it('keeps the original during a failed format change and moves the saved copy to the new ID on success', async () => {
+    respond();
+    const media = await store();
+    const replacement = { ...song, id: 'new-id' };
+    await media.download('account', song, 'high', 'https://server');
+    const original = media.localCopy('account', song.id)!;
+    const options = { replaces: { id: song.id, file: original.copy.file } };
+    await media.saveReplacement('account', {
+      id: 'job',
+      providerKey: 'server',
+      song,
+    });
+    respond(audio, 200, audio.length + 100);
+    await media.download(
+      'account',
+      replacement,
+      'high',
+      'https://server',
+      options,
+    );
+    expect(media.localUri('account', song.id)).toBe(original.uri);
+    expect(media.localUri('account', replacement.id)).toBeUndefined();
+    respond();
+    await media.download(
+      'account',
+      replacement,
+      'high',
+      'https://server',
+      options,
+    );
+    expect(media.localUri('account', song.id)).toBeUndefined();
+    expect(existsSync(original.uri)).toBe(true);
+    vi.resetModules();
+    const restored = await store();
+    expect(await restored.list('account')).toMatchObject([
+      { song: replacement, quality: 'high' },
+    ]);
+    expect(await restored.replacements('account')).toEqual([
+      { id: 'job', providerKey: 'server', song },
+    ]);
+    expect(await restored.replacements('other')).toEqual([]);
+  });
   it('rejects low-space transfers before requesting media', async () => {
     state.space = 1;
     const media = await store();
@@ -298,7 +372,9 @@ describe('offline media lifecycle', () => {
     state.fetch.mockImplementation(
       (url: string, { signal }: { signal: AbortSignal }) =>
         new Promise<Response>((resolve, reject) => {
-          release.set(url, () => resolve(new Response(audio.slice())));
+          release.set(url.split('?')[0]!, () =>
+            resolve(new Response(audio.slice())),
+          );
           signal.addEventListener('abort', () => reject(new Error('aborted')), {
             once: true,
           });
@@ -457,5 +533,23 @@ describe('temporary playback prefetch', () => {
     expect(
       readdirSync(root).flatMap((name) => readdirSync(join(root, name))),
     ).toEqual([]);
+  });
+  it('forgets cached audio for a refreshed song without removing a file the player may be using', async () => {
+    const { createStreamPrefetch } =
+      await import('../../platform/stream-prefetch.native');
+    const cache = createStreamPrefetch();
+    respond();
+    const signal = new AbortController().signal;
+    await cache.fetch('song:high', 'https://server/audio', signal);
+    await cache.fetch('another:high', 'https://server/audio', signal);
+    const old = cache.uri('song:high')!;
+    cache.forget((key) => key.startsWith('song:'));
+    expect(cache.uri('song:high')).toBeUndefined();
+    expect(cache.uri('another:high')).toBeDefined();
+    expect(existsSync(old)).toBe(true);
+    await cache.fetch('song:high', 'https://server/audio', signal);
+    expect(cache.uri('song:high')).not.toBe(old);
+    cache.clear();
+    expect(existsSync(old)).toBe(false);
   });
 });

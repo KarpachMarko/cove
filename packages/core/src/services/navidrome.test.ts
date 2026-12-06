@@ -82,6 +82,13 @@ describe('Navidrome OpenSubsonic client', () => {
     );
     expect(calledUrl(fetcher).searchParams.get('query')).toBe('');
   });
+  it('requests album sorting on the server for every paginated page', async () => {
+    const { api, fetcher } = client({ albumList2: {} });
+    await api.albums(PAGE_SIZE, undefined, 'alphabeticalByArtist');
+    const params = calledUrl(fetcher).searchParams;
+    expect(params.get('type')).toBe('alphabeticalByArtist');
+    expect(params.get('offset')).toBe(String(PAGE_SIZE));
+  });
   it('fetches complete song listings across multiple pages', async () => {
     const first = Array.from({ length: PAGE_SIZE }, (_, index) => ({
       id: `song-${index}`,
