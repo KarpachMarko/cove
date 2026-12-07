@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { useMemo, useRef, useState } from 'react';
 import { createAudioPlaylist, setAudioModeAsync } from 'expo-audio';
 import type { AudioPlaylist, AudioPlaylistStatus } from 'expo-audio';
@@ -35,7 +36,20 @@ function audioStatus(status: AudioPlaylistStatus): AudioStatus {
 }
 
 function sourceFor(track: AudioTrack) {
-  return { uri: track.uri, name: track.title, headers: track.headers };
+  return {
+    uri: track.uri,
+    name: track.title,
+    headers: track.headers,
+    ...(Platform.OS === 'android' && {
+      mediaId: track.mediaId,
+      durationMs:
+        track.duration && Number.isFinite(track.duration) && track.duration > 0
+          ? Math.round(track.duration * 1000)
+          : undefined,
+      artist: track.artist,
+      album: track.album,
+    }),
+  };
 }
 
 type CovePlaylist = AudioPlaylist & {
@@ -155,6 +169,7 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
         const session = active.current;
         if (!session) return;
         const metadata = {
+          ...(Platform.OS === 'android' && { mediaId: track.mediaId }),
           title: track.title,
           artist: track.artist,
           albumTitle: track.album,

@@ -72,6 +72,54 @@ describe('ZenSync source contract', () => {
     });
     expect(fetcher.mock.calls[1]?.[0]).toBe(`${url}/replacement-1`);
   });
+  it('loads the staged recording and approves its checksum with the selected metadata', async () => {
+    const tags = {
+      title: 'Tides',
+      artist: 'Library credit',
+      album: 'Blue',
+      albumArtist: 'Cove',
+      track: '1',
+      disc: '',
+      date: '',
+      artwork: true,
+    };
+    const review = {
+      checksum: 'staged-file-hash',
+      selectedArtist: 'Provider credit',
+      original: tags,
+      downloaded: {
+        ...tags,
+        artist: 'Embedded credit',
+        album: '',
+        artwork: false,
+      },
+    };
+    const { api, fetcher } = client({ id: 'job', state: 'failed', review });
+    await expect(api.songReplacement('job')).resolves.toMatchObject({ review });
+    const audio = api.replacementReviewAudio('job', review.checksum);
+    expect(audio.uri).toBe(
+      'https://zen.example.com/base/api/v2/song-replacements/job/audio?checksum=staged-file-hash',
+    );
+    expect(audio.headers.Authorization).toBe('Bearer test-key');
+    fetcher.mockResolvedValueOnce(
+      Response.json({ id: 'job', state: 'queued' }),
+    );
+    await expect(
+      api.approveReplacementReview('job', review.checksum, 'downloaded'),
+    ).resolves.toMatchObject({
+      state: 'queued',
+    });
+    expect(fetcher.mock.calls[1]).toMatchObject([
+      'https://zen.example.com/base/api/v2/song-replacements/job/review',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          checksum: review.checksum,
+          metadata: 'downloaded',
+        }),
+      },
+    ]);
+  });
   it('uses bearer authentication with details and an explicit provider', async () => {
     const { api, fetcher } = client({
       tracks: [track],

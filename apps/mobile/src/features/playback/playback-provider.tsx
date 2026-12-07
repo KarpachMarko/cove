@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import type { PropsWithChildren } from 'react';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { moveUpcoming, shuffled } from '@cove/core';
 import type {
@@ -34,6 +34,7 @@ import {
 } from './queue-modes';
 import { usePlaybackReporting } from './use-playback-reporting';
 import { audioQuality } from './audio-quality';
+import { useCarMedia } from '../car/use-car-media';
 import { useStreamQuality } from '../connection/stream-quality-settings';
 
 type ExtendQueue = (
@@ -59,7 +60,7 @@ type PlaybackSummary = {
   shuffle: boolean;
   repeat: RepeatMode;
 };
-type PlaybackActions = {
+export type PlaybackActions = {
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   wrapRepeat: () => void;
@@ -90,6 +91,9 @@ const PlaybackStatusContext = createContext<AudioStatus | null>(null);
 const PlaybackSummaryContext = createContext<PlaybackSummary | null>(null);
 const PlaybackBusyContext = createContext(false);
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
+function queueMediaId(key: string) {
+  return `cove-queue:${key}`;
+}
 export function providerSong(track: ProviderTrack): QueueSong {
   return {
     id: track.target,
@@ -147,10 +151,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     current?.providerPlayback ? undefined : currentEntry,
     status,
   );
-  const latest = useRef({ status, current });
+  const latest = useRef({ status, currentEntry });
   useLayoutEffect(() => {
-    latest.current = { status, current };
-  }, [status, current]);
+    latest.current = { status, currentEntry };
+  }, [status, currentEntry]);
   useEffect(() => {
     if (!feedback) return;
     const timer = setTimeout(() => setFeedback(undefined), 3500);
@@ -168,20 +172,22 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     };
   }, [engine, prefetch]);
   useEffect(() => {
-    if (!current) return;
+    if (!currentEntry) return;
+    const { key, song } = currentEntry;
     try {
       engine.metadata({
-        title: current.title,
-        artist: current.artist,
-        album: current.album,
-        artwork: current.providerPlayback
-          ? current.providerPlayback.track.artwork
-          : library.artwork(current.coverArt),
+        mediaId: queueMediaId(key),
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        artwork: song.providerPlayback
+          ? song.providerPlayback.track.artwork
+          : library.artwork(song.coverArt),
       });
     } catch {
       setError('System playback controls are unavailable.');
     }
-  }, [current, engine, library]);
+  }, [currentEntry, engine, library]);
   useEffect(() => {
     if (
       !resume ||
@@ -215,7 +221,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     status.duration,
     status.loaded,
   ]);
-  const actions = useMemo<PlaybackActions>(() => {
+  const actions = useMemo<
+    PlaybackActions & {
+      refillNative: () => void;
+      refreshDownload: (song: Song, previousId: string) => void;
+    }
+  >(() => {
     function clearResume() {
       pendingResume.current = undefined;
       resumePlay.current = false;
@@ -229,13 +240,19 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     function cacheKey(song: QueueSong) {
       return JSON.stringify([song.id, queueQuality.current]);
     }
-    function source(song: QueueSong): AudioTrack {
+    function source({ key, song }: QueueEntry): AudioTrack {
+      const mediaId = queueMediaId(key);
+      const { title, artist, album, duration } = song;
       const provider = song.providerPlayback;
       if (provider && !providers) throw new Error('Connect ZenSync first.');
       if (provider && providers)
         return {
           ...providers.stream(provider.track, provider.sessionId),
-          title: song.title,
+          mediaId,
+          title,
+          artist,
+          album,
+          duration,
         };
       const local = offlineStore.localCopy(accountId, song.id);
       sourceQuality.current.set(
@@ -247,11 +264,16 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           local?.uri ??
           prefetch.uri(cacheKey(song)) ??
           library.stream(song.id, queueQuality.current),
-        title: song.title,
+        mediaId,
+        title,
+        artist,
+        album,
+        duration: local?.copy.song.duration || duration,
       };
     }
-    function metadata(song: QueueSong) {
+    function metadata({ key, song }: QueueEntry) {
       return {
+        mediaId: queueMediaId(key),
         title: song.title,
         artist: song.artist,
         album: song.album,
@@ -310,7 +332,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       while (window.current.end < end) {
         const queued = entriesRef.current[window.current.end];
         if (!queued) break;
-        engine.append(source(queued.song));
+        engine.append(source(queued));
         window.current.end++;
       }
       syncLoop();
@@ -327,15 +349,53 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       const tracks = entriesRef.current.slice(start, end);
       window.current = { start, end };
       setOffset(start);
-      engine.load(
-        tracks.map(({ song }) => source(song)),
-        index - start,
-      );
+      engine.load(tracks.map(source), index - start);
       const selected = entriesRef.current[index];
-      if (selected) engine.metadata(metadata(selected.song));
+      if (selected) engine.metadata(metadata(selected));
       syncLoop();
       if (play) engine.play();
       scheduleRefill();
+    }
+    function refreshDownload(song: Song, previousId: string) {
+      const ids = new Set([previousId, song.id]);
+      prefetch.forget((key) =>
+        [...ids].some((id) => key.startsWith(`[${JSON.stringify(id)},`)),
+      );
+      const matches = (entry: QueueEntry) =>
+        !entry.song.providerPlayback && ids.has(entry.song.id);
+      if (!entriesRef.current.some(matches)) return;
+      run(() => {
+        const { start, end } = window.current;
+        const index = currentLogicalIndex();
+        const old = entriesRef.current;
+        const next = old.map((entry) =>
+          matches(entry) ? { ...entry, song } : entry,
+        );
+        update(next);
+        if (
+          index < start ||
+          index >= end ||
+          !old.slice(start, end).some(matches)
+        )
+          return;
+        if (
+          !old.slice(start, index + 1).some(matches) &&
+          engine.replaceUpcoming(
+            index - start,
+            next.slice(index + 1, end).map(source),
+          )
+        )
+          return;
+
+        const { playing, currentTime } = latest.current.status;
+        const point =
+          pendingResume.current ??
+          (currentTime > 0 ? { index, seconds: currentTime } : undefined);
+        if (!pendingResume.current) resumePlay.current = playing;
+        pendingResume.current = point;
+        setResume(point);
+        loadAround(index, !point && playing);
+      }, false);
     }
     function run(action: () => void | Promise<void>, clearError = true) {
       if (clearError) setError(undefined);
@@ -465,9 +525,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
             );
             if (changed >= 0 && changed < window.current.end) {
               const end = Math.min(index + INITIAL_LOOKAHEAD, nativeTarget());
-              const tracks = reordered
-                .slice(index + 1, end)
-                .map(({ song }) => source(song));
+              const tracks = reordered.slice(index + 1, end).map(source);
               if (!engine.replaceUpcoming(index - window.current.start, tracks))
                 continue;
               window.current.end = end;
@@ -488,6 +546,14 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           setRepeat(repeatMode.current);
           syncLoop();
         });
+      },
+      refillNative() {
+        if (
+          window.current.end < nativeTarget() &&
+          window.current.end - currentLogicalIndex() <= INITIAL_LOOKAHEAD
+        ) {
+          run(() => fillNative(), false);
+        }
       },
       wrapRepeat() {
         run(() => {
@@ -549,6 +615,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         });
       },
       artwork,
+      refreshDownload,
       playProvider(track) {
         play([providerSong(track)]);
       },
@@ -572,7 +639,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           clearResume();
           if (index >= window.current.start && index < window.current.end) {
             engine.skipTo(index - window.current.start);
-            engine.metadata(metadata(queued.song));
+            engine.metadata(metadata(queued));
             if (mode === 'play') engine.play();
           } else {
             // An explicit jump into the pending tail keeps the visible queue order.
@@ -613,9 +680,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           if (filling.current && position === 'last')
             deferredTail.current += queued.length;
           if (index < window.current.end) {
-            queued.forEach(({ song }, offset) =>
+            queued.forEach((entry, offset) =>
               engine.insert(
-                source(song),
+                source(entry),
                 index + offset - window.current.start,
               ),
             );
@@ -655,12 +722,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           const moved = state.entries[from];
           if (!moved) return;
           if (from < window.current.end && to < window.current.end) {
-            engine.move(source(moved.song), relativeFrom, relativeTo);
+            engine.move(source(moved), relativeFrom, relativeTo);
           } else if (from < window.current.end) {
             engine.remove(relativeFrom);
             window.current.end--;
           } else if (to < window.current.end) {
-            engine.insert(source(moved.song), relativeTo);
+            engine.insert(source(moved), relativeTo);
             window.current.end++;
             if (
               filling.current &&
@@ -688,10 +755,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
               loadAround(pendingResume.current.index, false);
             return;
           }
-          const { status, current } = latest.current;
+          const { status, currentEntry } = latest.current;
           if (status.playing) engine.pause();
           else {
-            if (current) engine.metadata(metadata(current));
+            if (currentEntry) engine.metadata(metadata(currentEntry));
             engine.play();
           }
         });
@@ -762,7 +829,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           // The native adapter checks the current item before replacing future sources.
           engine.replaceUpcoming(
             index - window.current.start,
-            tail.map(({ song: item }) => source(item)),
+            tail.map(source),
           );
         }
       },
@@ -785,6 +852,18 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     streamQuality,
   ]);
 
+  const { refillNative, refreshDownload } = actions;
+  useEffect(
+    () => offlineStore.subscribe(accountId, refreshDownload),
+    [accountId, refreshDownload],
+  );
+  useEffect(() => {
+    // React Native pauses JS timers when Android backgrounds the activity.
+    // Native track changes keep a car-started playlist supplied with upcoming tracks.
+    if (Platform.OS === 'android' && status.playing) refillNative();
+  }, [nativeIndex, refillNative, status.playing]);
+
+  useCarMedia(library, entries, actions);
   const { restore, wrapRepeat, prefetchUpcoming } = actions;
   const nextKey = entries[currentIndex + 1]?.key;
   const followingKey = entries[currentIndex + 2]?.key;

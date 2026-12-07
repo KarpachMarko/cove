@@ -133,7 +133,9 @@ export class NavidromeClient {
           : 'Navidrome could not complete this request. Please retry.',
         payload.error?.code === 40 || payload.error?.code === 50
           ? 401
-          : undefined,
+          : payload.error?.code === 70
+            ? 404
+            : undefined,
       );
     const result = schema.safeParse(payload);
     if (!result.success)
@@ -178,6 +180,24 @@ export class NavidromeClient {
   playbackSongs(offset: number, signal?: AbortSignal) {
     return this.songPage(offset, PLAYBACK_PAGE_SIZE, signal);
   }
+  async song(id: string, signal?: AbortSignal) {
+    const { song } = await this.request(
+      'getSong',
+      z.object({ song: songSchema }),
+      new URLSearchParams({ id }),
+      signal,
+    );
+    return song;
+  }
+  async isScanning(signal?: AbortSignal) {
+    const { scanStatus } = await this.request(
+      'getScanStatus',
+      z.object({ scanStatus: z.object({ scanning: z.boolean() }) }),
+      undefined,
+      signal,
+    );
+    return scanStatus.scanning;
+  }
   async allSongs(signal?: AbortSignal): Promise<Song[]> {
     const all: Song[] = [];
     for (;;) {
@@ -186,12 +206,16 @@ export class NavidromeClient {
       all.push(...page);
     }
   }
-  async albums(offset = 0, signal?: AbortSignal) {
+  async albums(
+    offset = 0,
+    signal?: AbortSignal,
+    order: 'newest' | 'alphabeticalByName' | 'alphabeticalByArtist' = 'newest',
+  ) {
     const result = await this.request(
       'getAlbumList2',
       z.object({ albumList2: z.object({ album: albums }) }),
       new URLSearchParams({
-        type: 'newest',
+        type: order,
         size: String(PAGE_SIZE),
         offset: String(offset),
       }),
