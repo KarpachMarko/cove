@@ -23,15 +23,18 @@ function RefreshDownload({
     mutationFn: async ({
       copy,
       signal,
+      replacementTitle,
     }: {
       copy: Download;
       signal: AbortSignal;
+      replacementTitle?: string;
     }) => {
       const source = replacement.song.id;
       const updated = await indexedReplacement(
         library,
         replacement.song,
         signal,
+        replacementTitle,
       );
       if (!updated)
         throw new Error('Waiting for Navidrome to index the replacement.');
@@ -66,17 +69,16 @@ function RefreshDownload({
     ],
     enabled: Boolean(providers),
     queryFn: async ({ signal }) => {
-      const { state } = await providers!.songReplacement(
-        replacement.id,
-        signal,
-      );
+      const { state, review, replacementTitle } =
+        await providers!.songReplacement(replacement.id, signal);
       if (state === 'queued' || state === 'running') return 'waiting';
+      if (review) return 'review';
       if (state === 'completed') {
         const source = replacement.song.id;
         const copy = offlineStore.localCopy(account, source)?.copy;
         if (copy) {
           if (await library.isScanning(signal)) return 'waiting';
-          await refresh({ copy, signal });
+          await refresh({ copy, signal, replacementTitle });
         } else {
           const transfer = offlineStore.transfer(account, source);
           if (transfer && transfer.state !== 'failed') return 'waiting';
@@ -92,7 +94,11 @@ function RefreshDownload({
     },
     retry: false,
     refetchInterval: ({ state }) =>
-      state.data === 'done' ? false : state.error ? 60_000 : 5_000,
+      state.data === 'done' || state.data === 'review'
+        ? false
+        : state.error
+          ? 60_000
+          : 5_000,
   });
   return null;
 }

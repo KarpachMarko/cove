@@ -20,6 +20,7 @@ export async function indexedReplacement(
   library: Pick<NavidromeClient, 'song' | 'album' | 'search'>,
   original: Song,
   signal: AbortSignal,
+  replacementTitle?: string,
 ) {
   const sameId = await library.song(original.id, signal).catch(missing);
   if (sameId) return sameId;
@@ -43,6 +44,10 @@ export async function indexedReplacement(
   }
 
   if (!original.path) return undefined;
-  const results = await library.search(original.title, 0, signal);
+  const results = await library.search(
+    replacementTitle || original.title,
+    0,
+    signal,
+  );
   return matchFile(original, results.song);
 }

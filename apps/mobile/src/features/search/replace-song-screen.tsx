@@ -37,6 +37,7 @@ import { CatalogSearch } from './search-screen';
 import type { RecordingResult } from './search-screen';
 import { offlineStore } from '../../platform/offline-store';
 import { downloadReplacementsKey } from '../downloads/download-replacements';
+import { ReplacementReviewScreen } from './replacement-review-screen';
 
 type Preview = {
   result: RecordingResult;
@@ -89,6 +90,14 @@ export function ReplaceSongScreen({
       setSelected(preview);
   }, [preparing, preview, status.loaded, status.playing]);
 
+  const replacements = useQuery({
+    queryKey: downloadReplacementsKey(account),
+    queryFn: () => offlineStore.replacements(account),
+    networkMode: 'always',
+  });
+  const pending = replacements.data?.find(
+    (item) => item.providerKey === providerKey && item.song.id === song.id,
+  );
   const replace = useMutation({
     networkMode: 'always',
     mutationFn: async ({ result, requestId }: Preview) => {
@@ -109,23 +118,22 @@ export function ReplaceSongScreen({
         recording,
         requestId,
       );
-      if (updatingDownload) {
-        await offlineStore.saveReplacement(account, {
-          id: receipt.id,
-          providerKey,
-          song: original,
-        });
-        void cache.invalidateQueries({
-          queryKey: downloadReplacementsKey(account),
-        });
-      }
+      await offlineStore.saveReplacement(account, {
+        id: receipt.id,
+        providerKey,
+        song: original,
+      });
+      void cache.invalidateQueries({
+        queryKey: downloadReplacementsKey(account),
+      });
       return { ...receipt, updatingDownload };
     },
   });
   usePreventRemove(replace.isPending, () => undefined);
-  const jobId = replace.data?.id;
+  const jobId = replace.data?.id ?? pending?.id;
+  const jobKey = ['providers', providerKey, 'song-replacement', jobId];
   const job = useQuery({
-    queryKey: ['providers', providerKey, 'song-replacement', jobId],
+    queryKey: jobKey,
     queryFn: ({ signal }) => providers!.songReplacement(jobId!, signal),
     enabled: Boolean(providers && jobId),
     refetchInterval: ({ state }) =>
@@ -278,6 +286,33 @@ export function ReplaceSongScreen({
     (error.status === 401 || error.status === 403 || error.status === 404)
       ? 'Song replacement requires a compatible ZenSync server and an administrator API key with song-replacement:write.'
       : error?.message;
+
+  if (providers && job.data?.review) {
+    const { id, review } = job.data;
+    const refreshKey = ['refresh-download', account, providerKey, id];
+    return (
+      <ReplacementReviewScreen
+        key={review.checksum}
+        id={id}
+        review={review}
+        providers={providers}
+        onApproved={(result) => {
+          cache.setQueryData(jobKey, result);
+          void cache.invalidateQueries({ queryKey: refreshKey });
+        }}
+        onDiscarded={async (result) => {
+          await offlineStore.removeReplacement(account, id);
+          cache.setQueryData<NonNullable<typeof replacements.data>>(
+            downloadReplacementsKey(account),
+            (items) => items?.filter((item) => item.id !== id),
+          );
+          replace.reset();
+          cache.setQueryData(jobKey, result);
+          cache.removeQueries({ queryKey: refreshKey });
+        }}
+      />
+    );
+  }
 
   return (
     <SafeAreaView edges={['bottom']} className="flex-1 bg-background">

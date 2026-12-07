@@ -54,3 +54,20 @@ it('does not guess between indistinguishable tracks on a server that omits paths
     indexedReplacement(library, song, signal),
   ).resolves.toBeUndefined();
 });
+
+it('finds a replacement with downloaded title and album tags using its file path', async () => {
+  const library = client([]);
+  const renamed = {
+    ...updated,
+    title: 'New title',
+    album: 'Another album',
+    artist: 'New artist',
+  };
+  library.search.mockResolvedValue({
+    song: [{ ...renamed, path: 'Other/Title.flac' }, renamed],
+  });
+  await expect(
+    indexedReplacement(library, original, signal, renamed.title),
+  ).resolves.toEqual(renamed);
+  expect(library.search).toHaveBeenCalledWith(renamed.title, 0, signal);
+});
