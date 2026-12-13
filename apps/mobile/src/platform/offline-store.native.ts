@@ -5,23 +5,34 @@ import {
 } from '../features/downloads/download-preferences';
 import * as Crypto from 'expo-crypto';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import {
+  deleteAsync,
+  getInfoAsync,
+  readDirectoryAsync,
+} from 'expo-file-system/legacy';
 import { fetch } from 'expo/fetch';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { songSchema, type Song } from '@cove/core';
 import {
   audioExtension,
   downloadSchema,
+  downloadReplacementSchema,
   downloadQualitySchema,
   isAudioHeader,
 } from '../features/downloads/download-model';
 import type {
   Download,
   DownloadQuality,
+  DownloadReplacement,
   Transfer,
 } from '../features/downloads/download-model';
 
 const root = new Directory(Paths.document, 'cove-offline');
 const copies = new Map<string, Download>();
+const listeners = new Map<
+  string,
+  Set<(song: Song, previousId: string) => void>
+>();
 const jobs = new Map<
   string,
   { controller: AbortController; transfer: Transfer; done?: Promise<void> }
@@ -73,7 +84,7 @@ async function initialize() {
   root.create({ intermediates: true, idempotent: true });
   const db = await openDatabaseAsync('index-v1.db', {}, root.uri);
   await db.execAsync(
-    'PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS downloads (account TEXT NOT NULL, song TEXT NOT NULL, manifest TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS attempts (account TEXT NOT NULL, song TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version = 1;',
+    'PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS downloads (account TEXT NOT NULL, song TEXT NOT NULL, manifest TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS attempts (account TEXT NOT NULL, song TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS download_replacements (account TEXT NOT NULL, id TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account, id)); PRAGMA user_version = 1;',
   );
   for (const row of await db.getAllAsync<{
     account: string;
@@ -96,41 +107,51 @@ async function initialize() {
       );
     }
   }
-  const live = new Set<string>();
-  for (const row of await db.getAllAsync<{
+  const downloads = await db.getAllAsync<{
     account: string;
     song: string;
     manifest: string;
-  }>('SELECT * FROM downloads')) {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(row.manifest);
-    } catch {
-      raw = undefined;
+  }>('SELECT * FROM downloads');
+  const live = new Set<string>();
+  const checkBatchSize = 32;
+  for (let start = 0; start < downloads.length; start += checkBatchSize) {
+    const checked = await Promise.all(
+      downloads.slice(start, start + checkBatchSize).map(async (row) => {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(row.manifest);
+        } catch {
+          raw = undefined;
+        }
+        const parsed = downloadSchema.safeParse(raw);
+        if (parsed.success) {
+          const { file, bytes } = parsed.data;
+          const info = await getInfoAsync(fileFor(file).uri);
+          if (info.exists && !info.isDirectory && info.size === bytes)
+            return { row, copy: parsed.data };
+        }
+        return { row, copy: undefined };
+      }),
+    );
+    for (const { row, copy } of checked) {
+      if (copy) {
+        copies.set(key(row.account, row.song), copy);
+        live.add(copy.file);
+      } else {
+        await db.runAsync(
+          'DELETE FROM downloads WHERE account = ? AND song = ?',
+          row.account,
+          row.song,
+        );
+      }
     }
-    const parsed = downloadSchema.safeParse(raw);
-    if (
-      parsed.success &&
-      fileFor(parsed.data.file).exists &&
-      fileFor(parsed.data.file).size === parsed.data.bytes
-    ) {
-      copies.set(key(row.account, row.song), parsed.data);
-      live.add(parsed.data.file);
-    } else
-      await db.runAsync(
-        'DELETE FROM downloads WHERE account = ? AND song = ?',
-        row.account,
-        row.song,
-      );
   }
   // Includes interrupted partial files and copies removed during the previous session.
-  for (const item of root.list()) {
-    if (
-      item instanceof File &&
-      !item.name.startsWith('index-v1.db') &&
-      !live.has(item.name)
-    )
-      item.delete();
+  for (const name of await readDirectoryAsync(root.uri)) {
+    if (name.startsWith('index-v1.db') || live.has(name)) continue;
+    const uri = fileFor(name).uri;
+    const info = await getInfoAsync(uri);
+    if (info.exists && !info.isDirectory) await deleteAsync(uri);
   }
   return db;
 }
@@ -153,22 +174,13 @@ async function forgetAttempt(account: string, song: string) {
 }
 
 export const offlineStore = {
+  async ready(): Promise<void> {
+    await database();
+  },
   async list(account: string): Promise<Download[]> {
-    const db = await database();
-    for (const [id, copy] of copies) {
-      if (
-        !fileFor(copy.file).exists ||
-        fileFor(copy.file).size !== copy.bytes
-      ) {
-        copies.delete(id);
-        const [owner, song] = JSON.parse(id) as [string, string];
-        await db.runAsync(
-          'DELETE FROM downloads WHERE account = ? AND song = ?',
-          owner,
-          song,
-        );
-      }
-    }
+    // Initialization reconciles disk state. Downloads and removals update the
+    // index directly, and playback still checks the individual file it opens.
+    await database();
     return [...copies.entries()]
       .filter(([id]) => (JSON.parse(id) as string[])[0] === account)
       .map(([, copy]) => copy);
@@ -190,13 +202,56 @@ export const offlineStore = {
   localUri(account: string, song: string): string | undefined {
     return this.localCopy(account, song)?.uri;
   },
+  subscribe(
+    account: string,
+    listener: (song: Song, previousId: string) => void,
+  ) {
+    const accountListeners =
+      listeners.get(account) ?? new Set<typeof listener>();
+    accountListeners.add(listener);
+    listeners.set(account, accountListeners);
+    return () => {
+      accountListeners.delete(listener);
+      if (!accountListeners.size) listeners.delete(account);
+    };
+  },
+  async replacements(account: string): Promise<DownloadReplacement[]> {
+    const rows = await (
+      await database()
+    ).getAllAsync<{ metadata: string }>(
+      'SELECT metadata FROM download_replacements WHERE account = ?',
+      account,
+    );
+    return rows.map(({ metadata }) =>
+      downloadReplacementSchema.parse(JSON.parse(metadata)),
+    );
+  },
+  async saveReplacement(account: string, replacement: DownloadReplacement) {
+    const db = await database();
+    if (!closed.has(account))
+      await db.runAsync(
+        'INSERT OR REPLACE INTO download_replacements VALUES (?, ?, ?)',
+        account,
+        replacement.id,
+        JSON.stringify(replacement),
+      );
+  },
+  async removeReplacement(account: string, id: string) {
+    await (
+      await database()
+    ).runAsync(
+      'DELETE FROM download_replacements WHERE account = ? AND id = ?',
+      account,
+      id,
+    );
+  },
   download(
     account: string,
     song: Song,
     quality: DownloadQuality,
     url: string,
     options?: DownloadOptions,
-  ) {
+  ): Promise<void> {
     if (
       options?.signal?.aborted ||
       closed.has(account) ||
@@ -204,13 +259,28 @@ export const offlineStore = {
     )
       return Promise.resolve();
     const id = key(account, song.id);
+    const original = options?.replaces;
+    const previousId = original?.id ?? song.id;
+    const previousKey = key(account, previousId);
+    if (original && copies.get(previousKey)?.file !== original.file)
+      return Promise.resolve();
+    const previousTransfer =
+      previousKey !== id ? pending.get(previousKey) : undefined;
+    if (previousTransfer)
+      return previousTransfer.then(() =>
+        this.download(account, song, quality, url, options),
+      );
     const existing = jobs.get(id);
     if (
       existing &&
       existing.transfer.state !== 'failed' &&
       !existing.controller.signal.aborted
     )
-      return existing.done!;
+      return original
+        ? existing.done!.then(() =>
+            this.download(account, song, quality, url, options),
+          )
+        : existing.done!;
     const preceding = pending.get(id);
     const controller = new AbortController();
     const job = {
@@ -267,9 +337,11 @@ export const offlineStore = {
         watch();
         job.transfer.state = 'downloading';
         requireSpace();
-        const response = await fetch(url, {
+        const freshUrl = `${url}${url.includes('?') ? '&' : '?'}_coveDownload=${file}`;
+        const response = await fetch(freshUrl, {
           signal: controller.signal,
           redirect: 'error',
+          headers: { 'Cache-Control': 'no-cache, no-store' },
         });
         if (response.status !== 200 || response.redirected || !response.body)
           throw new Error('response');
@@ -322,14 +394,32 @@ export const offlineStore = {
           file: published.name,
           bytes: job.transfer.bytes,
         };
-        await db.runAsync(
-          'INSERT OR REPLACE INTO downloads VALUES (?, ?, ?)',
-          account,
-          song.id,
-          JSON.stringify(copy),
-        );
         const previous = copies.get(id);
+        if (original) {
+          const replaced = await db.runAsync(
+            "UPDATE OR REPLACE downloads SET song = ?, manifest = ? WHERE account = ? AND song = ? AND json_extract(manifest, '$.file') = ?",
+            song.id,
+            JSON.stringify(copy),
+            account,
+            previousId,
+            original.file,
+          );
+          if (!replaced.changes) {
+            controller.abort('cancelled');
+            throw new Error('Offline copy changed');
+          }
+          copies.delete(previousKey);
+          retire(account, original.file);
+        } else {
+          await db.runAsync(
+            'INSERT OR REPLACE INTO downloads VALUES (?, ?, ?)',
+            account,
+            song.id,
+            JSON.stringify(copy),
+          );
+        }
         if (previous) retire(account, previous.file);
+        copies.set(id, copy);
         await db
           .runAsync(
             'DELETE FROM attempts WHERE account = ? AND song = ?',
@@ -337,7 +427,6 @@ export const offlineStore = {
             song.id,
           )
           .catch(() => undefined);
-        copies.set(id, copy);
         if (jobs.get(id) === job) jobs.delete(id);
       } catch {
         controller.abort();
@@ -353,6 +442,10 @@ export const offlineStore = {
       } finally {
         stopWatching?.();
         clearTimeout(timer!);
+      }
+      if (published && copies.get(id)?.file === published.name) {
+        for (const listener of listeners.get(account) ?? [])
+          listener(song, previousId);
       }
     };
     const start = () => scheduleDownload(controller.signal, run);
@@ -417,6 +510,10 @@ export const offlineStore = {
     retired.delete(account);
     await db.runAsync('DELETE FROM downloads WHERE account = ?', account);
     await db.runAsync('DELETE FROM attempts WHERE account = ?', account);
+    await db.runAsync(
+      'DELETE FROM download_replacements WHERE account = ?',
+      account,
+    );
     await db.runAsync(
       'DELETE FROM settings WHERE key = ?',
       `downloads:${account}`,

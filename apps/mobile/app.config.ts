@@ -30,6 +30,8 @@ const config: ExpoConfig = {
     './plugins/with-offline-backup.ts',
     './plugins/with-clear-navigation-bar.ts',
     'expo-secure-store',
+    // Expo runs manifest mods from the last registered plugin first.
+    './plugins/with-car-media.ts',
     [
       'expo-audio',
       {

@@ -65,3 +65,31 @@ cd apps/mobile/android
 This builds for an ARM64 Android phone. The actual device's architecture is selected by Expo when running with `--device`. The worker limit keeps the initial native compilation manageable on this host's memory budget. The generated debug APK is under `app/build/outputs/apk/debug/` and requires Metro for JavaScript during development.
 
 Native build success does not validate playback or service integration. Follow [the device acceptance checklist](validation.md) once a phone is connected.
+
+## Test car media
+
+Rebuild the Android app to include its media browser service. Open Cove on the
+phone and connect to Navidrome before opening Cove in Android Auto. After a
+force-stop or process restart, open Cove on the phone again to restore the
+connection and queue. For a sideloaded build, Android Auto's developer settings
+may require **Unknown sources**. See [Google's Android Auto testing guide](https://developer.android.com/training/cars/testing#unknown-sources).
+
+- Open **Queue** in Cove's car browse menu. Select a track farther down the queue
+  and check that Cove jumps to that entry on the phone. For larger queues,
+  **Next page** opens the next group of tracks.
+- Open **Playlists** and **Library**. Select a song in an album or playlist and
+  verify the collection becomes the playing queue, including repeated tracks.
+- Test with the phone locked and Cove in the background. Check play/pause,
+  switching tracks, and reopening the queue after changing it on the phone.
+- For a Bluetooth-only stereo, open Cove on the phone and start a playlist
+  with several tracks. Reconnect Bluetooth after installing a build that
+  changes media discovery. Check the stereo's Now Playing list and its
+  **Search** or **Browse folder** menu separately. Select a track from each and
+  verify Cove plays it.
+
+On the Galaxy Z Fold6 running Samsung build `CP2A.260605.016.F956BXXU4EZJC`,
+the phone's Bluetooth service restricts both AVRCP folder browsing and the
+Now Playing queue to a built-in list of app packages. Samsung Music is on the
+list. In the device test, Android's media session reported 12 Cove queue items
+and the Bluetooth service reported a single current item. Android Auto
+connects to Cove's media browser separately from this Bluetooth restriction.

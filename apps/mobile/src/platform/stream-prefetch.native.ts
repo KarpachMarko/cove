@@ -14,6 +14,7 @@ export function createStreamPrefetch(): StreamPrefetch {
   let directory = new Directory(root, Crypto.randomUUID());
   let used = 0;
   let inFlight: Promise<void> | undefined;
+  let cancelDownload: { key: string; abort: () => void } | undefined;
   const files = new Map<string, File>();
   return {
     uri(key) {
@@ -29,6 +30,7 @@ export function createStreamPrefetch(): StreamPrefetch {
       const partial = new File(owner, `${id}.part`);
       const abort = new AbortController();
       const stop = () => abort.abort();
+      cancelDownload = { key, abort: stop };
       signal.addEventListener('abort', stop, { once: true });
       const timer = setTimeout(stop, 25_000);
       const limit = Math.min(trackLimit, queueLimit - used);
@@ -100,6 +102,7 @@ export function createStreamPrefetch(): StreamPrefetch {
         signal.removeEventListener('abort', stop);
         stop();
         inFlight = undefined;
+        cancelDownload = undefined;
         finish();
         try {
           if (partial.exists && (!published || files.get(key) !== published))
@@ -110,6 +113,11 @@ export function createStreamPrefetch(): StreamPrefetch {
           /* The OS or a queue reset can remove the directory first. */
         }
       }
+    },
+    forget(matches) {
+      if (cancelDownload && matches(cancelDownload.key)) cancelDownload.abort();
+      // Keep files until the queue is cleared so a loaded player can finish reading them.
+      for (const key of files.keys()) if (matches(key)) files.delete(key);
     },
     clear() {
       const previous = directory;

@@ -14,6 +14,12 @@ export const downloadSchema = z.object({
   bytes: z.number().positive(),
 });
 export type Download = z.infer<typeof downloadSchema>;
+export const downloadReplacementSchema = z.object({
+  id: z.string(),
+  providerKey: z.string(),
+  song: songSchema,
+});
+export type DownloadReplacement = z.infer<typeof downloadReplacementSchema>;
 export type Transfer = {
   song: z.infer<typeof songSchema>;
   bytes: number;

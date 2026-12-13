@@ -12,7 +12,12 @@ import { Artwork } from '../../components/ui/artwork';
 import { useServices } from '../../app/session';
 import { Button, IconButton } from '../../components/ui/button';
 import { Text } from '../../components/ui/text';
-import { Notice, PageHeading, Screen } from '../../components/ui/screen';
+import {
+  Loading,
+  Notice,
+  PageHeading,
+  Screen,
+} from '../../components/ui/screen';
 import { TrackRow } from '../playback/track-row';
 import { usePlaybackActions } from '../playback/playback-provider';
 import { useDownloads } from './downloads';
@@ -175,10 +180,22 @@ export function DownloadedScreen() {
           </>
         }
         ListEmptyComponent={
-          <Notice
-            title="No downloads yet"
-            message="Choose Download from a song’s menu to listen without a connection."
-          />
+          saved.isPending ? (
+            <Loading />
+          ) : saved.isError ? (
+            <Notice
+              title="Could not open offline library"
+              message="Your downloads could not be read."
+              retry={() => {
+                void saved.refetch();
+              }}
+            />
+          ) : (
+            <Notice
+              title="No downloads yet"
+              message="Choose Download from a song’s menu to listen without a connection."
+            />
+          )
         }
         renderItem={({ item }) =>
           item.kind === 'transfer' ? (

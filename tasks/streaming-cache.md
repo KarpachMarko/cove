@@ -1,8 +1,6 @@
 # Streaming cache
 
-Cove now prefetches up to two upcoming Navidrome tracks while the current track plays. It skips durable downloads and installs only complete, validated cache files as upcoming playback sources. Failed transfers fall back to streaming. Files are limited to 24 MiB each and 96 MiB per queue. The cache keeps files for backward navigation until the queue is replaced and clears them on disconnect. It skips further prefetches when the queue budget is exhausted. This uses the existing playlist adapter and does not add native partial-range support.
-
-Remaining work for a native byte cache:
+Cove already prefetches complete upcoming tracks. This task tracks native partial-range caching.
 
 1. Prototype Android Media3's `CacheDataSource` with a bounded least-recently-used eviction policy. Prototype progressive range caching on iOS with AVFoundation's resource loader. Verify initial playback, seeks, gapless transitions, lock-screen controls, and provider authorization with uncached sources before enabling a cache.
 2. Limit the first implementation to Navidrome songs. Key cache entries by account, song, rendition, and source revision when available. Resolve authenticated stream URLs at request time. Never use an authenticated URL as a cache key or persist it in cache metadata. Isolate and purge account entries when disconnecting.

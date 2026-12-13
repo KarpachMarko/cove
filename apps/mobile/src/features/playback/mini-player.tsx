@@ -5,6 +5,7 @@ import {
   usePlaybackActions,
   usePlaybackBusy,
   usePlaybackQueue,
+  usePlaybackStatus,
   usePlaybackSummary,
 } from './playback-provider';
 import {
@@ -16,6 +17,38 @@ import { Artwork } from '../../components/ui/artwork';
 import { IconButton } from '../../components/ui/button';
 import { colors } from '../../theme/tokens';
 import { Text } from '../../components/ui/text';
+import type { AudioStatus } from '../../platform/audio.types';
+
+function MiniPlayerTimeline({
+  previewStatus,
+}: {
+  previewStatus?: AudioStatus;
+}) {
+  const playbackStatus = usePlaybackStatus();
+  const { currentTime, duration, loaded } = previewStatus ?? playbackStatus;
+
+  if (!loaded || !Number.isFinite(duration) || duration <= 0) return null;
+
+  const percent = Number.isFinite(currentTime)
+    ? Math.max(0, Math.min(100, (currentTime / duration) * 100))
+    : 0;
+
+  return (
+    <View
+      pointerEvents="none"
+      className="absolute inset-x-4 bottom-0 h-0.5 overflow-hidden rounded-full bg-line"
+      accessibilityRole="progressbar"
+      accessibilityLabel="Playback progress"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(percent) }}
+    >
+      <View
+        className="h-full rounded-full bg-primary"
+        style={{ width: `${percent}%` }}
+      />
+    </View>
+  );
+}
+
 export function MiniPlayer() {
   const open = useOpenPlayer();
   const { preview } = usePlayerPreview();
@@ -95,6 +128,7 @@ export function MiniPlayer() {
           />
         </>
       )}
+      <MiniPlayerTimeline previewStatus={preview?.status} />
     </MiniPlayerGesture>
   );
 }

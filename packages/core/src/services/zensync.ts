@@ -110,9 +110,36 @@ function providerArtist(artist: z.infer<typeof artistSchema>): ProviderArtist {
   };
 }
 
+const replacementMetadataSchema = z.object({
+  title: z.string(),
+  artist: z.string(),
+  album: z.string(),
+  albumArtist: z.string(),
+  track: z.string(),
+  disc: z.string(),
+  date: z.string(),
+  artwork: z.boolean(),
+});
+const replacementReviewSchema = z.object({
+  checksum: z.string(),
+  selectedArtist: z.string(),
+  original: replacementMetadataSchema,
+  downloaded: replacementMetadataSchema,
+});
+export const replacementMetadataChoiceSchema = z.enum([
+  'original',
+  'downloaded',
+]);
+export type ReplacementMetadataChoice = z.infer<
+  typeof replacementMetadataChoiceSchema
+>;
+export type ReplacementReview = z.infer<typeof replacementReviewSchema>;
+
 const songReplacementSchema = z.object({
   id: z.string(),
   state: z.enum(['queued', 'running', 'completed', 'failed']),
+  review: replacementReviewSchema.optional(),
+  replacementTitle: z.string().optional(),
 });
 export type ReplacementRecording =
   { target: string } | { providerTarget: string };
@@ -235,6 +262,36 @@ export class ZenSyncClient {
       `${this.connection.url}/api/v2/song-replacements/${encodeURIComponent(id)}`,
       songReplacementSchema,
       { headers: this.headers(), signal },
+    );
+  }
+  replacementReviewAudio(id: string, checksum: string) {
+    return {
+      uri: `${this.connection.url}/api/v2/song-replacements/${encodeURIComponent(id)}/audio?${new URLSearchParams({ checksum })}`,
+      headers: { Authorization: this.headers().Authorization },
+    };
+  }
+  approveReplacementReview(
+    id: string,
+    checksum: string,
+    metadata: ReplacementMetadataChoice,
+  ) {
+    return jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/v2/song-replacements/${encodeURIComponent(id)}/review`,
+      songReplacementSchema,
+      {
+        method: 'POST',
+        headers: { ...this.headers(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checksum, metadata }),
+      },
+    );
+  }
+  discardReplacementReview(id: string, checksum: string) {
+    return jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/v2/song-replacements/${encodeURIComponent(id)}/review?${new URLSearchParams({ checksum })}`,
+      songReplacementSchema,
+      { method: 'DELETE', headers: this.headers() },
     );
   }
   requestDeletion(songId: string, idempotencyKey: string) {
