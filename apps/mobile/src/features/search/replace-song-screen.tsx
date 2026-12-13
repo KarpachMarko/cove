@@ -106,6 +106,7 @@ export function ReplaceSongScreen({
         result.kind === 'song'
           ? { target: result.data.id }
           : { providerTarget: result.data.target };
+      await offlineStore.ready();
       const saved = offlineStore.localCopy(account, song.id)?.copy;
       const updatingDownload = Boolean(
         saved || offlineStore.transfer(account, song.id),

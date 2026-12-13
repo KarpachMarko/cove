@@ -22,10 +22,25 @@ const state = vi.hoisted(() => ({
   root: '',
   space: 1024 ** 3,
   fetch: vi.fn(),
+  fileChecks: vi.fn(),
   db: undefined as DatabaseSync | undefined,
 }));
 vi.mock('expo-crypto', () => ({ randomUUID }));
 vi.mock('expo/fetch', () => ({ fetch: state.fetch }));
+vi.mock('expo-file-system/legacy', () => ({
+  getInfoAsync: async (uri: string) => {
+    state.fileChecks();
+    if (!existsSync(uri)) return { exists: false };
+    const stat = statSync(uri);
+    return {
+      exists: true,
+      size: stat.size,
+      isDirectory: stat.isDirectory(),
+    };
+  },
+  readDirectoryAsync: async (uri: string) => readdirSync(uri),
+  deleteAsync: async (uri: string) => unlinkSync(uri),
+}));
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: async () => ({
     execAsync: async (sql: string) => {
@@ -51,9 +66,11 @@ vi.mock('expo-file-system', () => {
       return basename(this.uri);
     }
     get exists() {
+      state.fileChecks();
       return existsSync(this.uri);
     }
     get size() {
+      state.fileChecks();
       return statSync(this.uri).size;
     }
     create() {
@@ -137,6 +154,7 @@ beforeEach(() => {
   state.space = 1024 ** 3;
   state.db = new DatabaseSync(':memory:');
   state.fetch.mockReset();
+  state.fileChecks.mockClear();
 });
 afterEach(() => {
   state.db?.close();
@@ -486,6 +504,26 @@ describe('offline media lifecycle', () => {
     vi.resetModules();
     expect(await (await store()).list('account')).toEqual([]);
     expect(existsSync(partial)).toBe(false);
+  });
+
+  it('reuses the initialized index for list refreshes and checks individual playback files', async () => {
+    respond();
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    const uri = media.localUri('account', song.id)!;
+    vi.resetModules();
+    const restored = await store();
+    await restored.ready();
+    state.fileChecks.mockClear();
+
+    expect(await restored.list('account')).toHaveLength(1);
+    expect(await restored.list('account')).toHaveLength(1);
+    expect(state.fileChecks).not.toHaveBeenCalled();
+
+    writeFileSync(uri, audio.subarray(0, 16));
+    expect(restored.localUri('account', song.id)).toBeUndefined();
+    vi.resetModules();
+    expect(await (await store()).list('account')).toEqual([]);
   });
 });
 

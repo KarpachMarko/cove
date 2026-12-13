@@ -5,6 +5,11 @@ import {
 } from '../features/downloads/download-preferences';
 import * as Crypto from 'expo-crypto';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import {
+  deleteAsync,
+  getInfoAsync,
+  readDirectoryAsync,
+} from 'expo-file-system/legacy';
 import { fetch } from 'expo/fetch';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { songSchema, type Song } from '@cove/core';
@@ -102,41 +107,51 @@ async function initialize() {
       );
     }
   }
-  const live = new Set<string>();
-  for (const row of await db.getAllAsync<{
+  const downloads = await db.getAllAsync<{
     account: string;
     song: string;
     manifest: string;
-  }>('SELECT * FROM downloads')) {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(row.manifest);
-    } catch {
-      raw = undefined;
+  }>('SELECT * FROM downloads');
+  const live = new Set<string>();
+  const checkBatchSize = 32;
+  for (let start = 0; start < downloads.length; start += checkBatchSize) {
+    const checked = await Promise.all(
+      downloads.slice(start, start + checkBatchSize).map(async (row) => {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(row.manifest);
+        } catch {
+          raw = undefined;
+        }
+        const parsed = downloadSchema.safeParse(raw);
+        if (parsed.success) {
+          const { file, bytes } = parsed.data;
+          const info = await getInfoAsync(fileFor(file).uri);
+          if (info.exists && !info.isDirectory && info.size === bytes)
+            return { row, copy: parsed.data };
+        }
+        return { row, copy: undefined };
+      }),
+    );
+    for (const { row, copy } of checked) {
+      if (copy) {
+        copies.set(key(row.account, row.song), copy);
+        live.add(copy.file);
+      } else {
+        await db.runAsync(
+          'DELETE FROM downloads WHERE account = ? AND song = ?',
+          row.account,
+          row.song,
+        );
+      }
     }
-    const parsed = downloadSchema.safeParse(raw);
-    if (
-      parsed.success &&
-      fileFor(parsed.data.file).exists &&
-      fileFor(parsed.data.file).size === parsed.data.bytes
-    ) {
-      copies.set(key(row.account, row.song), parsed.data);
-      live.add(parsed.data.file);
-    } else
-      await db.runAsync(
-        'DELETE FROM downloads WHERE account = ? AND song = ?',
-        row.account,
-        row.song,
-      );
   }
   // Includes interrupted partial files and copies removed during the previous session.
-  for (const item of root.list()) {
-    if (
-      item instanceof File &&
-      !item.name.startsWith('index-v1.db') &&
-      !live.has(item.name)
-    )
-      item.delete();
+  for (const name of await readDirectoryAsync(root.uri)) {
+    if (name.startsWith('index-v1.db') || live.has(name)) continue;
+    const uri = fileFor(name).uri;
+    const info = await getInfoAsync(uri);
+    if (info.exists && !info.isDirectory) await deleteAsync(uri);
   }
   return db;
 }
@@ -159,22 +174,13 @@ async function forgetAttempt(account: string, song: string) {
 }
 
 export const offlineStore = {
+  async ready(): Promise<void> {
+    await database();
+  },
   async list(account: string): Promise<Download[]> {
-    const db = await database();
-    for (const [id, copy] of copies) {
-      if (
-        !fileFor(copy.file).exists ||
-        fileFor(copy.file).size !== copy.bytes
-      ) {
-        copies.delete(id);
-        const [owner, song] = JSON.parse(id) as [string, string];
-        await db.runAsync(
-          'DELETE FROM downloads WHERE account = ? AND song = ?',
-          owner,
-          song,
-        );
-      }
-    }
+    // Initialization reconciles disk state. Downloads and removals update the
+    // index directly, and playback still checks the individual file it opens.
+    await database();
     return [...copies.entries()]
       .filter(([id]) => (JSON.parse(id) as string[])[0] === account)
       .map(([, copy]) => copy);

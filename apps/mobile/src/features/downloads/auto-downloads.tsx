@@ -8,7 +8,7 @@ import { useServices, useSession } from '../../app/session';
 import { downloadAllowed } from './download-network';
 import type { DownloadPreferences } from './download-preferences';
 import { useDownloadPreferences } from './use-download-preferences';
-import { useDownloads } from './downloads';
+import { useDownloadBatch } from './downloads';
 
 async function resolveSources(
   library: NavidromeClient,
@@ -61,15 +61,25 @@ export function useAutoDownloadStatus() {
     mutationKey: ['download', session?.accountId ?? ''],
   });
   const [network, setNetwork] = useState<NetInfoState>();
-  const [foreground, setForeground] = useState(
-    AppState.currentState === 'active',
-  );
+  const [foreground, setForeground] = useState(false);
   useEffect(() => NetInfo.addEventListener(setNetwork), []);
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) =>
-      setForeground(state === 'active'),
-    );
-    return () => subscription.remove();
+    let idle: number | undefined;
+    const update = (state: typeof AppState.currentState) => {
+      if (idle !== undefined) cancelIdleCallback(idle);
+      if (state === 'active') {
+        idle = requestIdleCallback(() => setForeground(true), { timeout: 500 });
+      } else {
+        idle = undefined;
+        setForeground(false);
+      }
+    };
+    const subscription = AppState.addEventListener('change', update);
+    update(AppState.currentState);
+    return () => {
+      subscription.remove();
+      if (idle !== undefined) cancelIdleCallback(idle);
+    };
   }, []);
   const preferences = settings.data;
   const configured = Boolean(
@@ -104,9 +114,7 @@ export function useAutoDownloadStatus() {
 
 export function AutoDownloads() {
   const { catalog, ready } = useAutoDownloadStatus();
-  const {
-    batch: { mutate },
-  } = useDownloads();
+  const { mutate } = useDownloadBatch();
   const { data, dataUpdatedAt } = catalog;
   useEffect(() => {
     if (!ready || !data?.songs.length) return;

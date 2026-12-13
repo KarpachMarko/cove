@@ -16,6 +16,7 @@ const unsupported = async (): Promise<never> => {
   throw new Error('Offline downloads require Android or iOS.');
 };
 export const offlineStore: {
+  ready(): Promise<void>;
   list(account: string): Promise<Download[]>;
   transfers(account: string): Transfer[];
   transfer(account: string, song: string): Transfer | undefined;
@@ -52,6 +53,7 @@ export const offlineStore: {
   quality(): Promise<DownloadQuality>;
   saveQuality(quality: DownloadQuality): Promise<void>;
 } = {
+  ready: async () => {},
   list: unsupported,
   transfers: () => [],
   transfer: () => undefined,

@@ -433,7 +433,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
             : songs);
           if (controller.signal.aborted) return;
           if (!seed.length) throw new Error('No songs are available.');
-          await engine.prepare();
+          await Promise.all([
+            engine.prepare(),
+            offlineStore.ready().catch(() => undefined),
+          ]);
           if (controller.signal.aborted) return;
           const seedEntries = seed.map(entry);
           originalOrder.current = shuffle
@@ -651,7 +654,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       enqueue(input, position) {
         const songs: readonly QueueSong[] = 'id' in input ? [input] : input;
         if (!songs.length) return;
-        run(() => {
+        run(async () => {
+          if (!entriesRef.current.length)
+            await offlineStore.ready().catch(() => undefined);
+          if (!active.current) return;
           const queue = {
             entries: entriesRef.current,
             currentIndex: currentLogicalIndex(),
@@ -878,7 +884,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   }, [status.finished, status.playing, status.buffering, wrapRepeat]);
   useEffect(() => {
     let cancelled = false;
-    void playbackStorage.load(scope).then((checkpoint) => {
+    void Promise.all([
+      playbackStorage.load(scope),
+      offlineStore.ready().catch(() => undefined),
+    ]).then(([checkpoint]) => {
       if (!cancelled && checkpoint) restore(checkpoint);
     });
     return () => {
