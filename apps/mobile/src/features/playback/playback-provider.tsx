@@ -11,7 +11,7 @@ import {
 import type { PropsWithChildren } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { moveUpcoming, shuffled } from '@cove/core';
+import { moveUpcoming, queueInsertionIndex, shuffled } from '@cove/core';
 import type {
   ProviderTrack,
   QueueEntry,
@@ -67,7 +67,6 @@ export type PlaybackActions = {
   prefetchUpcoming: (signal: AbortSignal) => Promise<void>;
   restore: (checkpoint: PlaybackCheckpoint) => void;
   artwork: (song: QueueSong, size?: number) => string | undefined;
-  playProvider: (track: ProviderTrack) => void;
   play: (
     songs: readonly QueueSong[] | SeedQueue,
     start?: number,
@@ -619,9 +618,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       },
       artwork,
       refreshDownload,
-      playProvider(track) {
-        play([providerSong(track)]);
-      },
       play,
       playEntry(key, mode = 'play') {
         const selected = ++selection.current;
@@ -666,10 +662,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           if (songs.some((song) => song.providerPlayback))
             queueProviderKey.current = providerKey;
           const queued = songs.map((song) => entry(song));
-          const index =
-            position === 'next'
-              ? Math.max(0, queue.currentIndex + 1)
-              : queue.entries.length;
+          const index = queueInsertionIndex(queue, position);
           if (originalOrder.current) {
             const activeKey = queue.entries[queue.currentIndex]?.key;
             const baselineIndex =

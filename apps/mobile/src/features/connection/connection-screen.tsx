@@ -125,8 +125,8 @@ export function ConnectionScreen() {
           </Text>
           <Text variant="caption">
             Connect ZenSync to search Deezer, lossless.am, and Hitmo. Create a
-            key in ZenSync with search:read, stream:read, and requests:create
-            for search, playback, and library requests.
+            key in ZenSync with search:read, stream:read, requests:read, and
+            requests:create for search, playback, and library requests.
           </Text>
           <form.Field name="zenUrl">
             {(field) => (

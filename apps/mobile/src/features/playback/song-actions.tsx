@@ -1,3 +1,4 @@
+import { useTrackArtists } from '../search/track-artists';
 import {
   createContext,
   memo,
@@ -16,9 +17,17 @@ import {
   ListEnd,
   ListPlus,
   ListStart,
+  Play,
+  Shuffle,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import type { Album, ProviderTrack, QueueSong, Song } from '@cove/core';
+import type {
+  Album,
+  ProviderAlbum,
+  ProviderTrack,
+  QueueSong,
+  Song,
+} from '@cove/core';
 import { useServices } from '../../app/session';
 import { ActionDrawer } from '../../components/ui/action-drawer';
 import { Pressable } from '../../components/ui/pressable';
@@ -26,7 +35,9 @@ import { Artwork } from '../../components/ui/artwork';
 import { Loading, Notice } from '../../components/ui/screen';
 import { Text } from '../../components/ui/text';
 import { colors } from '../../theme/tokens';
-import { usePlaybackActions } from './playback-provider';
+import { useProviderAlbum } from '../search/provider-catalog';
+import { playable, providerQueue } from '../search/provider-playback';
+import { providerSong, usePlaybackActions } from './playback-provider';
 import { useDownloads } from '../downloads/downloads';
 import {
   ProviderRequestButton,
@@ -38,10 +49,12 @@ import { AddToPlaylist } from '../playlists/add-to-playlist';
 type ActionTarget =
   | {
       song: QueueSong;
+      providerTrack?: ProviderTrack;
       excludePlaylistId?: string;
       onRemoveFromPlaylist?: () => void;
     }
-  | { album: Album };
+  | { album: Album }
+  | { providerAlbum: ProviderAlbum };
 type ActionPanel = 'actions' | 'playlist' | 'delete';
 const Actions = createContext<((target: ActionTarget) => void) | null>(null);
 const queueActions = [
@@ -83,6 +96,47 @@ function ProviderSongRequest({ track }: { track: ProviderTrack }) {
   );
 }
 
+function ProviderAlbumActions({
+  album,
+  close,
+}: {
+  album: ProviderAlbum;
+  close: () => void;
+}) {
+  const { catalog, rows, matching } = useProviderAlbum(album);
+  const { play, enqueue } = usePlaybackActions();
+  if (catalog.isError)
+    return (
+      <Notice
+        title="Could not load album tracks"
+        message={catalog.error.message}
+        retry={() => {
+          void catalog.refetch();
+        }}
+      />
+    );
+  if (catalog.isPending || matching) return <Loading />;
+  if (!rows.some(playable))
+    return <Notice title="No playable songs on this album" />;
+
+  function run(action: 'play' | 'shuffle' | 'next' | 'last') {
+    const { songs } = providerQueue(rows, providerSong);
+    if (action === 'play' || action === 'shuffle')
+      play(songs, 0, action === 'shuffle');
+    else enqueue(songs, action);
+    close();
+  }
+  return (
+    <View>
+      <Action icon={Play} label="Play album" onPress={() => run('play')} />
+      <Action icon={Shuffle} label="Shuffle" onPress={() => run('shuffle')} />
+      {queueActions.map(({ position, ...action }) => (
+        <Action key={position} {...action} onPress={() => run(position)} />
+      ))}
+    </View>
+  );
+}
+
 const MediaActions = memo(function MediaActions({
   target,
   close,
@@ -101,6 +155,8 @@ const MediaActions = memo(function MediaActions({
   const downloads = useDownloads();
   const song = 'song' in target ? target.song : undefined;
   const album = 'album' in target ? target.album : undefined;
+  const providerAlbum =
+    'providerAlbum' in target ? target.providerAlbum : undefined;
   const albumId = album?.id;
   const details = useQuery({
     queryKey: ['library', 'album', albumId],
@@ -109,6 +165,9 @@ const MediaActions = memo(function MediaActions({
   });
   const songs = song ? [song] : (details.data?.song ?? []);
   const provider = song?.providerPlayback?.track;
+  const artists = useTrackArtists(
+    'song' in target ? (target.providerTrack ?? provider) : undefined,
+  );
   const downloaded =
     song && downloads.saved.data?.some((copy) => copy.song.id === song.id);
   const transfer =
@@ -119,19 +178,25 @@ const MediaActions = memo(function MediaActions({
       <View className="flex-row items-center gap-3 border-b border-line pb-4">
         <Artwork
           uri={
-            song ? artwork(song, 160) : library.artwork(album?.coverArt, 160)
+            song
+              ? artwork(song, 160)
+              : providerAlbum
+                ? providerAlbum.artwork
+                : library.artwork(album?.coverArt, 160)
           }
         />
         <View className="flex-1">
           <Text variant="label" accessibilityRole="header" numberOfLines={1}>
-            {song?.title ?? album?.name}
+            {song?.title ?? album?.name ?? providerAlbum?.title}
           </Text>
-          <Text variant="caption" numberOfLines={1}>
-            {song?.artist ?? album?.artist}
+          <Text variant="caption" numberOfLines={2}>
+            {artists ?? song?.artist ?? album?.artist ?? providerAlbum?.artist}
           </Text>
         </View>
       </View>
-      {album && details.isPending ? (
+      {providerAlbum ? (
+        <ProviderAlbumActions album={providerAlbum} close={close} />
+      ) : album && details.isPending ? (
         <Loading />
       ) : album && details.isError ? (
         <Notice
@@ -152,6 +217,9 @@ const MediaActions = memo(function MediaActions({
       ) : panel === 'playlist' ? (
         <AddToPlaylist
           songs={songs}
+          providerTrack={
+            provider ?? ('song' in target ? target.providerTrack : undefined)
+          }
           excludePlaylistId={
             'song' in target ? target.excludePlaylistId : undefined
           }
@@ -212,15 +280,14 @@ const MediaActions = memo(function MediaActions({
                 }}
               />
             ))}
-          {provider ? (
+          {provider && (
             <ProviderSongRequest key={provider.target} track={provider} />
-          ) : (
-            <Action
-              icon={ListPlus}
-              label="Add to playlist"
-              onPress={() => setPanel('playlist')}
-            />
           )}
+          <Action
+            icon={ListPlus}
+            label="Add to playlist"
+            onPress={() => setPanel('playlist')}
+          />
           {song && !provider && providers && (
             <Action
               icon={AudioLines}
@@ -295,7 +362,7 @@ export function SongActionsProvider({
         <ActionDrawer
           visible={Boolean(target)}
           onClose={close}
-          label={'album' in content ? 'album actions' : 'song actions'}
+          label={'song' in content ? 'song actions' : 'album actions'}
         >
           {(dismiss) => (
             <MediaActions

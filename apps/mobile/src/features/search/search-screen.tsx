@@ -39,6 +39,7 @@ import { Notice, PageHeading, Screen } from '../../components/ui/screen';
 import { EntityRow } from '../library/entity-row';
 import { TrackRow } from '../playback/track-row';
 import { usePlaybackActions } from '../playback/playback-provider';
+import { useVisibleRows, useTrackArtists } from './track-artists';
 import { ProviderRow } from './provider-row';
 import { providerLabels } from './provider-labels';
 import { rankSearchResults } from './search-ranking';
@@ -71,9 +72,25 @@ const schema = z.object({
 });
 type RecordingSearch = {
   source: Song;
-  renderResult: (result: RecordingResult) => ReactNode;
+  renderResult: (result: RecordingResult, artists: string) => ReactNode;
   footer: ReactNode;
 };
+
+function RecordingRow({
+  item,
+  visible,
+  render,
+}: {
+  item: RecordingResult;
+  visible: boolean;
+  render: RecordingSearch['renderResult'];
+}) {
+  const artists = useTrackArtists(
+    item.kind === 'provider' ? item.data : undefined,
+    visible,
+  );
+  return render(item, artists ?? item.data.artist);
+}
 
 export function SearchScreen() {
   return <CatalogSearch />;
@@ -85,6 +102,7 @@ export function CatalogSearch({
   recordingSearch?: RecordingSearch;
 }) {
   const links = useMediaLinks();
+  const { visible, onViewableItemsChanged } = useVisibleRows();
   const openActions = useSongActions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
@@ -240,6 +258,7 @@ export function CatalogSearch({
   return (
     <Screen>
       <FlatList<Row>
+        onViewableItemsChanged={onViewableItemsChanged}
         data={rows}
         windowSize={9}
         keyExtractor={rowKey}
@@ -362,12 +381,18 @@ export function CatalogSearch({
         ListEmptyComponent={
           !loading && hasResults ? <Notice title="No matches" /> : undefined
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           if (
             recordingSearch &&
             (item.kind === 'song' || item.kind === 'provider')
           )
-            return recordingSearch.renderResult(item);
+            return (
+              <RecordingRow
+                item={item}
+                visible={visible.has(index)}
+                render={recordingSearch.renderResult}
+              />
+            );
           switch (item.kind) {
             case 'song':
               return (
@@ -424,6 +449,7 @@ export function CatalogSearch({
               return (
                 <EntityRow
                   title={item.data.title}
+                  onLongPress={() => openActions({ providerAlbum: item.data })}
                   subtitle={item.data.artist}
                   subtitleDetail={`Album · ${providerLabels[item.data.provider]}`}
                   onSubtitlePress={links.artist(
@@ -438,7 +464,13 @@ export function CatalogSearch({
                 />
               );
             case 'provider':
-              return <ProviderRow track={item.data} match={item.match} />;
+              return (
+                <ProviderRow
+                  visible={visible.has(index)}
+                  track={item.data}
+                  match={item.match}
+                />
+              );
           }
         }}
         ListFooterComponent={

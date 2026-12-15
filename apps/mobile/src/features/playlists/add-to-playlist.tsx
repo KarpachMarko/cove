@@ -1,7 +1,10 @@
+import * as Crypto from 'expo-crypto';
+import { acquisitionOptions } from '../search/acquisition';
+import { ensurePlaylistSong, resolveRecording } from './provider-playlist';
 import { useState } from 'react';
 import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Playlist, Song } from '@cove/core';
+import type { Playlist, ProviderTrack, QueueSong, Song } from '@cove/core';
 import { useServices } from '../../app/session';
 import { Pressable } from '../../components/ui/pressable';
 import type { PlaylistPosition } from './playlist-position';
@@ -13,39 +16,72 @@ import { usePlaylistPosition } from './playlist-position-settings';
 
 export function AddToPlaylist({
   songs,
+  providerTrack,
   excludePlaylistId,
   onAdded,
 }: {
-  songs: readonly Song[];
+  songs: readonly QueueSong[];
+  providerTrack?: ProviderTrack;
   excludePlaylistId?: string;
   onAdded: () => void;
 }) {
-  const { library } = useServices();
+  const { library, providers, providerKey } = useServices();
   const cache = useQueryClient();
   const playlists = usePlaylists();
   const preference = usePlaylistPosition();
   const [override, setOverride] = useState<PlaylistPosition>();
-  const add = useMutation({
+  const [progress, setProgress] = useState('');
+  const acquisition = useMutation(
+    acquisitionOptions(
+      cache,
+      providers,
+      providerKey,
+      providerTrack?.target ?? '',
+    ),
+  );
+  type Selection = { playlist: Playlist; position: PlaylistPosition };
+  const write = useMutation({
     scope: { id: 'library-playlist-write' },
     networkMode: 'always',
     mutationFn: ({
       playlist,
       position,
-    }: {
-      playlist: Playlist;
-      position: 'top' | 'bottom';
-    }) =>
-      library.addPlaylistSongs(
-        playlist.id,
-        songs.map((song) => song.id),
-        position,
-      ),
+      recording,
+    }: Selection & { recording?: Song }) =>
+      recording
+        ? ensurePlaylistSong(library, playlist.id, recording.id, position)
+        : library.addPlaylistSongs(
+            playlist.id,
+            songs.map((song) => song.id),
+            position,
+          ),
     onSuccess: (_, { playlist }) => {
       void cache.invalidateQueries({
         queryKey: ['library', 'playlist', playlist.id],
       });
       void cache.invalidateQueries({ queryKey: ['library', 'playlists'] });
       AccessibilityInfo.announceForAccessibility(`Added to ${playlist.name}`);
+    },
+  });
+  const add = useMutation({
+    networkMode: 'always',
+    mutationFn: async (selection: Selection) => {
+      let recording: Song | undefined;
+      if (providerTrack) {
+        recording = songs[0]?.providerPlayback
+          ? await resolveRecording({
+              cache,
+              library,
+              providers,
+              providerKey,
+              track: providerTrack,
+              request: () => acquisition.mutateAsync(Crypto.randomUUID()),
+              progress: setProgress,
+            })
+          : songs[0];
+        setProgress('Adding to playlist…');
+      }
+      await write.mutateAsync({ ...selection, recording });
     },
   });
   const position = override ?? preference.data ?? 'bottom';
@@ -95,6 +131,11 @@ export function AddToPlaylist({
           ))}
         </View>
       </View>
+      {providerTrack && add.isPending && (
+        <Text variant="caption" accessibilityLiveRegion="polite">
+          {progress}
+        </Text>
+      )}
       {playlists.isPending || preference.isPending ? (
         <Loading />
       ) : playlists.isError || preference.isError ? (
@@ -136,9 +177,22 @@ export function AddToPlaylist({
         </Text>
       )}
       {add.error && (
-        <Text accessibilityRole="alert" className="text-primary">
-          {add.error.message}
-        </Text>
+        <>
+          <Text accessibilityRole="alert" className="text-primary">
+            {progress && providerTrack ? progress + ' ' : ''}
+            {add.error.message}
+          </Text>
+          {providerTrack && add.variables && (
+            <Button
+              variant="ghost"
+              onPress={() =>
+                submit(add.variables.playlist, add.variables.position)
+              }
+            >
+              Retry
+            </Button>
+          )}
+        </>
       )}
     </View>
   );

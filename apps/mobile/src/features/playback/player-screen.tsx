@@ -1,3 +1,4 @@
+import { useTrackArtists } from '../search/track-artists';
 import { memo, useMemo, useState } from 'react';
 import Animated, {
   useAnimatedScrollHandler,
@@ -117,6 +118,7 @@ export const PlayerScreen = memo(function PlayerScreen({
   const playbackStatus = usePlaybackStatus();
   const busy = usePlaybackBusy();
   const current = preview?.song ?? queue.current;
+  const artists = useTrackArtists(current?.providerPlayback?.track);
   const error = preview ? preview.error : queue.error;
   const quality = preview ? undefined : queue.quality;
   const status = preview?.status ?? playbackStatus;
@@ -270,7 +272,7 @@ export const PlayerScreen = memo(function PlayerScreen({
                     style={{ includeFontPadding: false }}
                     onPress={openArtist}
                   >
-                    {artist}
+                    {artists ?? artist}
                   </MediaLabel>
                   {!!album && (
                     <MediaLabel

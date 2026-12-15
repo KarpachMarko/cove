@@ -10,11 +10,21 @@ import type {
 import { jsonRequest, ServiceError } from './http';
 import type { Fetch } from './http';
 
+const position = z.number().int().positive().optional().catch(undefined);
 const trackSchema = z
   .object({
     provider: providerNameSchema.optional(),
     source: z.string().optional(),
     readable: z.boolean().nullish(),
+    contributors: z
+      .array(z.object({ name: z.string() }))
+      .nullish()
+      .catch(undefined),
+    discNumber: position,
+    trackNumber: position,
+    disk_number: position,
+    track_position: position,
+    isrc: z.string().nullish(),
     id: z.number(),
     title: z.string(),
     title_version: z.string().optional(),
@@ -43,7 +53,7 @@ const albumSchema = z.object({
   title: z.string(),
   artist: z.object({ name: z.string(), id: z.number().nullish() }),
   artwork: z.string().optional(),
-  releaseDate: z.string().optional(),
+  releaseDate: z.string().nullish(),
   releaseType: z.string().optional(),
 });
 const detailedSearchSchema = z.object({
@@ -98,7 +108,7 @@ function providerAlbum(
         ? `deezer:artist:${album.artist.id}`
         : undefined,
     artwork: album.artwork,
-    releaseDate: album.releaseDate,
+    releaseDate: album.releaseDate ?? undefined,
     releaseType: album.releaseType,
   };
 }
@@ -199,9 +209,15 @@ export class ZenSyncClient {
                 ? `${track.title} ${track.title_version}`
                 : track.title,
             artist: track.artist.name,
+            contributors: track.contributors
+              ?.map(({ name }) => name.trim())
+              .filter(Boolean),
             album: track.album.title,
             duration: track.duration,
             readable: track.readable ?? undefined,
+            discNumber: track.discNumber ?? track.disk_number,
+            trackNumber: track.trackNumber ?? track.track_position,
+            isrc: track.isrc?.trim() || undefined,
             artwork: track.album.cover_medium,
             albumTarget:
               source === 'deezer' && track.album.id
@@ -216,6 +232,8 @@ export class ZenSyncClient {
         .filter((track) => {
           // Provider search can repeat one recording. Its source-qualified target
           // is the identity for display, acquisition, and request receipts.
+          // An album may intentionally contain the same recording twice.
+          if (query.startsWith(`${provider}:album:`)) return true;
           if (seenTargets.has(track.target)) return false;
           seenTargets.add(track.target);
           return true;
@@ -308,6 +326,16 @@ export class ZenSyncClient {
         },
         body: JSON.stringify({ songId }),
       },
+    );
+  }
+  requests(signal?: AbortSignal) {
+    return jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/v2/requests`,
+      z.array(
+        z.object({ id: z.string(), target: z.string(), state: z.string() }),
+      ),
+      { headers: this.headers(), signal },
     );
   }
   requestTrack(target: string, idempotencyKey: string) {

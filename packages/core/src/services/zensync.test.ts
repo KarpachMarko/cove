@@ -181,6 +181,18 @@ describe('ZenSync source contract', () => {
       (await client({ tracks: null }).api.search('tides', 'deezer')).tracks,
     ).toEqual([]);
   });
+  it('reads acquisition state from the scoped request list', async () => {
+    const row = {
+      id: 'request-1',
+      target: 'deezer:track:1',
+      state: 'awaiting_approval',
+    };
+    const { api, fetcher } = client([{ ...row, owner: 'user' }]);
+    expect(await api.requests()).toEqual([row]);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe('https://zen.example.com/base/api/v2/requests');
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer test-key' });
+  });
   it('submits an exact provider target and preserves the caller idempotency key', async () => {
     const { api, fetcher } = client({ id: 'request-1' });
     expect(

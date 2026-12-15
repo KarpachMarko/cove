@@ -25,3 +25,27 @@ describe('artist release sections', () => {
     ]);
   });
 });
+
+it('sorts each section newest first with precise dates before partial dates and stable ties', () => {
+  const releases = [
+    { name: 'Unknown' },
+    { name: 'Year', date: '2025' },
+    { name: 'Month', date: '2025-03' },
+    { name: 'First', date: '2025-03-05' },
+    { name: 'Bad', date: '2026-02-31' },
+    { name: 'Second', date: '2025-03-05' },
+    { name: 'Old', date: 2023 },
+    { name: 'Undated single', type: 'single' },
+    { name: 'EP', type: 'ep', date: '2024-12' },
+    { name: 'Single', type: 'single', date: { year: 2025, month: 1 } },
+  ];
+  const sections = artistReleaseSections(
+    releases,
+    (r) => [r.type ?? 'album'],
+    (r) => r.date,
+  );
+  expect(sections.map((s) => s.data.map((r) => r.name))).toEqual([
+    ['First', 'Second', 'Month', 'Year', 'Old', 'Unknown', 'Bad'],
+    ['Single', 'EP', 'Undated single'],
+  ]);
+});

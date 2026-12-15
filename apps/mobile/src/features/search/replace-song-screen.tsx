@@ -32,6 +32,7 @@ import {
 } from '../playback/playback-provider';
 import { MiniPlayer } from '../playback/mini-player';
 import { usePlayerPreview } from '../playback/player-overlay';
+import { useTrackArtists } from './track-artists';
 import { providerLabels } from './provider-labels';
 import { CatalogSearch } from './search-screen';
 import type { RecordingResult } from './search-screen';
@@ -66,6 +67,9 @@ export function ReplaceSongScreen({
   const { engine, status } = useAudioEngine();
   const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<Preview>();
+  const selectedArtists = useTrackArtists(
+    selected?.song.providerPlayback?.track,
+  );
   const [preparing, setPreparing] = useState(false);
   const [previewError, setPreviewError] = useState<string>();
   const previewVersion = useRef(0);
@@ -320,13 +324,13 @@ export function ReplaceSongScreen({
       <CatalogSearch
         recordingSearch={{
           source: song,
-          renderResult(result) {
+          renderResult(result, artist) {
             const key = recordingKey(result);
             const isSelected = selected?.key === key;
             const isLoading = preview?.key === key && loading;
             const isPlaying =
               preview?.key === key && !preparing && status.playing;
-            const { title, artist, album } = result.data;
+            const { title, album } = result.data;
             const artwork =
               result.kind === 'song'
                 ? library.artwork(result.data.coverArt, 160)
@@ -352,7 +356,7 @@ export function ReplaceSongScreen({
                   <Text variant="label" numberOfLines={1}>
                     {title}
                   </Text>
-                  <Text variant="caption" numberOfLines={1}>
+                  <Text variant="caption" numberOfLines={2}>
                     {[artist, album, source].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
@@ -376,7 +380,7 @@ export function ReplaceSongScreen({
                     : jobId
                       ? 'Replacement submitted to ZenSync.'
                       : selected
-                        ? `Selected: ${selected.result.data.title} · ${selected.result.data.artist}`
+                        ? `Selected: ${selected.result.data.title} · ${selectedArtists ?? selected.result.data.artist}`
                         : 'Play a recording to select it.'}
               </Text>
               {selected && !jobId && (
