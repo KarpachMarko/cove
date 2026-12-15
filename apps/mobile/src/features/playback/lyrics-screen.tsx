@@ -1,3 +1,4 @@
+import { useTrackArtists } from '../search/track-artists';
 import type { ComponentRef } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -24,6 +25,7 @@ export function LyricsScreen({ onBack }: { onBack: () => void }) {
   const { toggle } = usePlaybackActions();
   const { playing } = usePlaybackSummary();
   const provider = current?.providerPlayback?.track;
+  const artists = useTrackArtists(provider);
   const query = useQuery({
     queryKey: ['library', 'lyrics', current?.id],
     enabled: Boolean(current),
@@ -51,7 +53,7 @@ export function LyricsScreen({ onBack }: { onBack: () => void }) {
             Lyrics
           </Text>
           <Text variant="caption" numberOfLines={1}>
-            {current?.title} · {current?.artist}
+            {current?.title} · {artists ?? current?.artist}
           </Text>
         </View>
         <IconButton

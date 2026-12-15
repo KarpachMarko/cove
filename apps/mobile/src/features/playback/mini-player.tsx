@@ -1,3 +1,4 @@
+import { useTrackArtists } from '../search/track-artists';
 import { ActivityIndicator, View } from 'react-native';
 import { Pressable } from '../../components/ui/pressable';
 import { ListMusic, Pause, Play, SkipForward } from 'lucide-react-native';
@@ -57,6 +58,7 @@ export function MiniPlayer() {
   const playback = usePlaybackActions();
   const busy = usePlaybackBusy();
   const current = preview?.song ?? queue.current;
+  const artists = useTrackArtists(current?.providerPlayback?.track);
   const error = preview ? preview.error : queue.error;
   const playing = preview ? preview.status.playing : summary.playing;
   const loading = preview
@@ -95,8 +97,8 @@ export function MiniPlayer() {
               (preview && loading
                 ? 'Loading track…'
                 : preview
-                  ? current.artist
-                  : (summary.message ?? current.artist))}
+                  ? (artists ?? current.artist)
+                  : (summary.message ?? artists ?? current.artist))}
           </Text>
         </View>
       </Pressable>

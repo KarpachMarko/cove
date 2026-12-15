@@ -27,17 +27,21 @@ export function moveItem<T>(
   if (item !== undefined) copy.splice(to, 0, item);
   return copy;
 }
+export function queueInsertionIndex(
+  state: QueueState,
+  position: 'next' | 'last',
+) {
+  return position === 'next'
+    ? Math.max(0, state.currentIndex + 1)
+    : state.entries.length;
+}
 export function insertQueue(
   state: QueueState,
   entry: QueueEntry,
   position: 'next' | 'last',
 ): QueueState {
   const entries = [...state.entries];
-  entries.splice(
-    position === 'next' ? Math.max(0, state.currentIndex + 1) : entries.length,
-    0,
-    entry,
-  );
+  entries.splice(queueInsertionIndex(state, position), 0, entry);
   return {
     entries,
     currentIndex: state.currentIndex < 0 ? 0 : state.currentIndex,

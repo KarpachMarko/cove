@@ -1,4 +1,9 @@
-import { useMutation, useMutationState } from '@tanstack/react-query';
+import { acquisitionOptions } from './acquisition';
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import type { ProviderTrack } from '@cove/core';
 import { Check, Plus } from 'lucide-react-native';
@@ -7,34 +12,23 @@ import { IconButton } from '../../components/ui/button';
 
 export function useProviderRequest(track: ProviderTrack) {
   const { providers, providerKey } = useServices();
-  const mutationKey = ['providers', providerKey, 'request', track.target];
-  // Retain request identity/status across virtualized row unmounts and search changes.
-  // The authenticated QueryClient owns this state and is discarded on disconnect.
+  const options = acquisitionOptions(
+    useQueryClient(),
+    providers,
+    providerKey,
+    track.target,
+  );
   const previous = useMutationState({
-    filters: { mutationKey, exact: true },
-    select: (mutation) => ({
-      key:
-        typeof mutation.state.variables === 'string'
-          ? mutation.state.variables
-          : undefined,
-      status: mutation.state.status,
-      error: mutation.state.error,
-    }),
+    filters: { mutationKey: options.mutationKey, exact: true },
+    select: ({ state }) => ({ status: state.status, error: state.error }),
   }).at(-1);
-  const request = useMutation({
-    mutationKey,
-    gcTime: Infinity,
-    mutationFn: (key: string) => {
-      if (!providers) throw new Error('Connect ZenSync first.');
-      return providers.requestTrack(track.target, key);
-    },
-  });
+  const request = useMutation(options);
   const submitted = previous?.status === 'success';
   return {
     submitted,
     pending: previous?.status === 'pending',
     error: previous?.error,
-    submit: () => request.mutate(previous?.key ?? Crypto.randomUUID()),
+    submit: () => request.mutate(Crypto.randomUUID()),
   };
 }
 

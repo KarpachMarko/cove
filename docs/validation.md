@@ -31,6 +31,9 @@ Use custom development builds on at least one supported iPhone and Android devic
 - Swipe tracks both ways and use the visible menu. Insert duplicate songs; move upcoming tracks. Verify the active audio does not restart, and saved playlists remain unchanged.
 - Reorder a playlist containing duplicate songs. Save and reopen; compare with Navidrome. Force a failed save and retry the retained draft. Back navigation must protect unsaved changes. Owned/readonly playlist permissions must be respected.
 - Search Library/Providers/All. Disable one provider and Navidrome independently. Check attribution, known matches, scope changes, empty results, request failures, and idempotent retry. A submitted acquisition must never be labeled ready to play.
+- Tap artwork, title, artist, and album text on provider song rows. All should trigger the row action. Check request buttons and menus separately. Try both swipe commands and accessibility actions with library matches and provider streams. Verify an unreadable unmatched row still allows requests.
+- Long-press a provider album in search, on an artist page, and on the album header. Check Play album, Shuffle, Play next, and Add to queue. Play a multi-disc provider album from its header and from a middle song. Check the next audible song across a disc boundary, unavailable tracks, and repeated recordings. Confirm a search tap plays only one track.
+- Add a provider song to a playlist with and without a library match. Check acquisition, approval, indexing, retry after a lost response, and the final playlist order in Navidrome.
 - Check VoiceOver/TalkBack, larger font settings, light appearance, contrast, keyboard dismissal, narrow screens, safe areas, device rotation, and touch targets.
 
 ## Remaining product/integration decisions

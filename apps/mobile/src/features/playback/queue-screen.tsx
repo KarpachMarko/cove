@@ -1,3 +1,4 @@
+import { useTrackArtists } from '../search/track-artists';
 import { memo, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
@@ -73,6 +74,7 @@ const QueueTrack = memo(function QueueTrack({
   onPlay?: () => void;
 }) {
   const artwork = usePlaybackArtwork();
+  const artists = useTrackArtists(song.providerPlayback?.track);
   const openActions = useSongActions();
   const showActions = () => openActions({ song });
   const content = (
@@ -87,7 +89,7 @@ const QueueTrack = memo(function QueueTrack({
           {song.title}
         </Text>
         <Text variant="caption" numberOfLines={1}>
-          {song.artist}
+          {artists ?? song.artist}
         </Text>
       </View>
       {current && <CurrentTrackIndicator />}
@@ -102,7 +104,7 @@ const QueueTrack = memo(function QueueTrack({
       {onPlay ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Play ${song.title} by ${song.artist}`}
+          accessibilityLabel={`Play ${song.title} by ${artists ?? song.artist}`}
           accessibilityState={{ selected: current }}
           onPress={onPlay}
           onLongPress={showActions}

@@ -52,6 +52,7 @@ export function ArtistScreen({ id, title }: { id?: string; title: string }) {
         sections={artistReleaseSections(
           query.data.album,
           (album) => album.releaseTypes ?? [],
+          (album) => album.releaseDate ?? album.year,
         )}
         stickySectionHeadersEnabled={false}
         keyExtractor={(album) => album.id}

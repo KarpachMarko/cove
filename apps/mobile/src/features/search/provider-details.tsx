@@ -1,37 +1,42 @@
 import { FlatList, View } from 'react-native';
 import { Pressable } from '../../components/ui/pressable';
-import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { ProviderAlbum, ProviderArtist, ProviderName } from '@cove/core';
+import type { ProviderAlbum, ProviderArtist } from '@cove/core';
 import type { RootStackParams } from '../../app/navigation-types';
-import { useServices } from '../../app/session';
+import { useSongActions } from '../playback/song-actions';
+import {
+  useCatalog,
+  useLibrarySongs,
+  useProviderAlbum,
+} from './provider-catalog';
 import { Artwork } from '../../components/ui/artwork';
 import { CatalogHeading } from '../../components/ui/catalog-heading';
 import { Loading, Notice, Screen } from '../../components/ui/screen';
 import { Text } from '../../components/ui/text';
 import { artistReleaseSections } from '../library/artist-releases';
 import { MediaLabel, useMediaLinks } from '../library/media-links';
+import { libraryMatch } from '@cove/core';
+import { Button } from '../../components/ui/button';
+import {
+  providerSong,
+  usePlaybackActions,
+} from '../playback/playback-provider';
+import { playable, providerQueue } from './provider-playback';
+import { useVisibleRows } from './track-artists';
 import { ProviderRow } from './provider-row';
-
-function useCatalog(target: string, provider: ProviderName) {
-  const { providers, providerKey } = useServices();
-  return useQuery({
-    queryKey: ['providers', providerKey, 'catalog', target],
-    queryFn: ({ signal }) => {
-      if (!providers) throw new Error('Connect ZenSync in Settings.');
-      return providers.search(target, provider, signal);
-    },
-  });
-}
 
 export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const catalog = useCatalog(artist.target, 'deezer');
+  const songs = useLibrarySongs(artist.name).data ?? [];
+  const openActions = useSongActions();
+  const { visible, onViewableItemsChanged } = useVisibleRows();
   return (
     <Screen>
       <FlatList
+        onViewableItemsChanged={onViewableItemsChanged}
         data={catalog.data?.tracks ?? []}
         keyExtractor={(track) => track.target}
         ListHeaderComponent={
@@ -70,8 +75,10 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
             />
           ) : undefined
         }
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <ProviderRow
+            visible={visible.has(index)}
+            match={libraryMatch(item, songs)}
             track={{
               ...item,
               artistTarget:
@@ -85,6 +92,7 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
             {artistReleaseSections(
               catalog.data?.albums ?? [],
               ({ releaseType }) => (releaseType ? [releaseType] : []),
+              ({ releaseDate }) => releaseDate,
             ).map(({ title, data }) => (
               <View key={title} className="gap-3 py-6">
                 <Text
@@ -104,6 +112,14 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
                     <Pressable
                       accessibilityRole="button"
                       className="w-36 gap-2"
+                      onLongPress={() => openActions({ providerAlbum: album })}
+                      accessibilityActions={[
+                        { name: 'longpress', label: 'Album actions' },
+                      ]}
+                      onAccessibilityAction={({ nativeEvent }) => {
+                        if (nativeEvent.actionName === 'longpress')
+                          openActions({ providerAlbum: album });
+                      }}
                       onPress={() =>
                         navigation.navigate('ProviderAlbum', {
                           album: {
@@ -139,7 +155,14 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
 }
 
 export function ProviderAlbumScreen({ album }: { album: ProviderAlbum }) {
-  const catalog = useCatalog(album.target, album.provider);
+  const { catalog, rows } = useProviderAlbum(album);
+  const openActions = useSongActions();
+  const { visible, onViewableItemsChanged } = useVisibleRows();
+  const playback = usePlaybackActions();
+  function play(index = 0) {
+    const queue = providerQueue(rows, providerSong, index);
+    playback.play(queue.songs, queue.start);
+  }
   const links = useMediaLinks();
   const artist = catalog.data?.album?.artist ?? album.artist;
   const artistTarget =
@@ -151,21 +174,34 @@ export function ProviderAlbumScreen({ album }: { album: ProviderAlbum }) {
   return (
     <Screen>
       <FlatList
-        data={catalog.data?.tracks ?? []}
-        keyExtractor={(track) => track.target}
+        onViewableItemsChanged={onViewableItemsChanged}
+        data={rows}
+        keyExtractor={({ track }, index) => `${track.target}:${index}`}
         ListHeaderComponent={
-          <CatalogHeading
-            name={catalog.data?.album?.title ?? album.title}
-            subtitle={
-              <MediaLabel
-                variant="caption"
-                onPress={links.artist(artist, undefined, artistTarget)}
-              >
-                {artist}
-              </MediaLabel>
-            }
-            artwork={catalog.data?.album?.artwork || album.artwork}
-          />
+          <>
+            <Pressable
+              accessible={false}
+              onLongPress={() => openActions({ providerAlbum: album })}
+            >
+              <CatalogHeading
+                name={catalog.data?.album?.title ?? album.title}
+                subtitle={
+                  <MediaLabel
+                    variant="caption"
+                    onPress={links.artist(artist, undefined, artistTarget)}
+                  >
+                    {artist}
+                  </MediaLabel>
+                }
+                artwork={catalog.data?.album?.artwork || album.artwork}
+              />
+            </Pressable>
+            {rows.some(playable) && (
+              <Button className="mx-5 my-3" onPress={() => play()}>
+                Play
+              </Button>
+            )}
+          </>
         }
         ListEmptyComponent={
           catalog.isPending ? (
@@ -182,13 +218,11 @@ export function ProviderAlbumScreen({ album }: { album: ProviderAlbum }) {
             <Notice title="No songs available" />
           )
         }
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <ProviderRow
-            track={{
-              ...item,
-              artwork: item.artwork || album.artwork,
-              albumTarget: album.target,
-            }}
+            {...item}
+            visible={visible.has(index)}
+            onPlay={() => play(index)}
           />
         )}
       />

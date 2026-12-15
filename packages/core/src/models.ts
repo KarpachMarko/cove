@@ -25,6 +25,18 @@ export const albumSchema = z.object({
   artistId: z.string().optional(),
   coverArt: z.string().optional(),
   songCount: z.number().default(0),
+  year: z.number().nullish().catch(undefined),
+  releaseDate: z
+    .union([
+      z.string(),
+      z.object({
+        year: z.number(),
+        month: z.number().optional(),
+        day: z.number().optional(),
+      }),
+    ])
+    .nullish()
+    .catch(undefined),
   releaseTypes: z.array(z.string()).nullish(),
 });
 export const artistSchema = z.object({
@@ -60,6 +72,10 @@ export type ProviderTrack = {
   duration: number;
   artwork?: string;
   readable?: boolean;
+  contributors?: string[];
+  discNumber?: number;
+  trackNumber?: number;
+  isrc?: string;
   albumTarget?: string;
   artistTarget?: string;
 };

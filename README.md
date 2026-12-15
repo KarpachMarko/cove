@@ -17,7 +17,7 @@ The first two commands generate the native project locally. Run on a connected d
 
 For the installed Linux toolchain, USB pairing, and physical-device commands, see [Android device development](docs/android-development.md).
 
-In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, and `requests:create` for library requests. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, `requests:create` for library requests, and `requests:read` for acquisition status. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
 
 **Replace song** uses ZenSync’s audio replacement job. Open a library song’s action drawer, play a candidate from your library or a provider, then tap **Replace**. The latest candidate you played is selected. This requires an updated ZenSync server connected to the same Navidrome library and a ZenSync administrator API key with `song-replacement:write`.
 
@@ -26,6 +26,8 @@ In the app, enter your HTTPS Navidrome address, username, and password. Reverse-
 Use a library song’s three-dot menu → **Download**, then open **Library → Downloaded** to play or shuffle saved songs without a connection. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Keep Cove open while downloading; interrupted transfers can be retried after restart. Disconnecting removes that account’s downloads.
 
 Downloads require a rebuilt native app with Expo SQLite. Removed/replaced files are reclaimed on the next launch so tracks already loaded in a queue can finish playing. Provider tracks must first be added to Navidrome. Offline artwork and native background transfers are still pending.
+
+Tap anywhere on a provider song’s artwork or text to play it. Press and hold a provider album in search, on the artist page, or on its header to play, shuffle, or queue the album.
 
 Open an album’s three-dot menu or press and hold an album in the library to download it or add its tracks to the queue or a playlist. Use **Settings → Automatic downloads** to choose an allowed network and download the whole library or selected albums, artists, and playlists while Cove is open. The default allows unmetered Wi-Fi or Ethernet. Removing a selection keeps copies already on the device.
 
@@ -45,7 +47,7 @@ pnpm --filter @cove/mobile exec expo install --check
 pnpm --filter @cove/mobile export  # iOS and Android Hermes bundles; not native app compilation
 ```
 
-The app and service flows are implemented, but real-server and physical-device validation is still required. Acquisition requests report submission; durable status tracking and authoritative cross-service identity mapping are not implemented. See [validation and remaining decisions](docs/validation.md) before treating this as release-ready.
+The app and service flows are implemented, but real-server and physical-device validation is still required. Adding a provider track to a playlist checks Navidrome first, then requests missing music and waits for indexing. Retries reuse the request within the signed-in session. Pending actions do not survive an app restart. See [validation and remaining decisions](docs/validation.md) before treating this as release-ready.
 
 ## Planning and designs
 
