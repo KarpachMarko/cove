@@ -1,3 +1,4 @@
+import { mediaArtist } from '../search/track-credits';
 import { PAGE_SIZE } from '@cove/core';
 import type { NavidromeClient, QueueEntry, Song } from '@cove/core';
 import type { QueryClient } from '@tanstack/react-query';
@@ -60,11 +61,12 @@ function folder(
 function track(
   id: SelectionId,
   song: Pick<Song, 'title' | 'artist' | 'album'>,
+  artist = song.artist,
 ): CarMediaItem {
   return {
     id: JSON.stringify(id),
     title: song.title,
-    artist: song.artist,
+    artist,
     album: song.album,
     browsable: false,
   };
@@ -80,7 +82,11 @@ function pageItems(
     : items;
 }
 
-export function createCarCatalog(cache: QueryClient, library: NavidromeClient) {
+export function createCarCatalog(
+  cache: QueryClient,
+  library: NavidromeClient,
+  providerKey: string,
+) {
   function fetch<T>(
     key: readonly unknown[],
     query: (signal: AbortSignal) => Promise<T>,
@@ -124,7 +130,13 @@ export function createCarCatalog(cache: QueryClient, library: NavidromeClient) {
         case 'queue': {
           const items = queue
             .slice(offset, end)
-            .map(({ key, song }) => track(['entry', key], song));
+            .map(({ key, song }) =>
+              track(
+                ['entry', key],
+                song,
+                mediaArtist(cache, providerKey, song),
+              ),
+            );
           return pageItems(items, parent, queue.length > end);
         }
         case 'library':

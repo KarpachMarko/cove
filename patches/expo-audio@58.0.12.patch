@@ -1954,7 +1954,23 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 index 38e158fb0dc78dec36779a4b36686d696052e372..f14fde50fd25158629ab5456841b3ecfe4fe35a8 100644
 --- a/ios/AudioPlaylist.swift
 +++ b/ios/AudioPlaylist.swift
-@@ -229,6 +229,37 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -214,12 +214,10 @@
+       }
+     } else if index < current {
+-      let resumeIndex = current - 1
+-      previousTrackIndex = resumeIndex
+-      rebuildPlaylist(startingAt: resumeIndex)
+-      if wasPlaying {
+-        play(at: currentRate)
++      previousTrackIndex = current - 1
++      if index < playerItems.count {
++        playerItems.remove(at: index)
+       }
+     } else if index < playerItems.count {
+       if let item = playerItems[index] {
+         ref.remove(item)
+       }
+@@ -229,6 +227,37 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      updateStatus(with: ["trackCount": trackCount])
    }
  

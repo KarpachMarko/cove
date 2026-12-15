@@ -9,11 +9,13 @@ export function useCarMedia(
   library: NavidromeClient,
   entries: readonly QueueEntry[],
   actions: PlaybackActions,
+  providerKey: string,
+  currentArtists: string | undefined,
 ) {
   const cache = useQueryClient();
   const catalog = useMemo(
-    () => createCarCatalog(cache, library),
-    [cache, library],
+    () => createCarCatalog(cache, library, providerKey),
+    [cache, library, providerKey],
   );
   const current = useRef({ entries, actions });
 
@@ -53,5 +55,5 @@ export function useCarMedia(
 
   useEffect(() => {
     carMedia?.notifyCarQueueChanged(entries.length);
-  }, [entries]);
+  }, [entries, currentArtists]);
 }

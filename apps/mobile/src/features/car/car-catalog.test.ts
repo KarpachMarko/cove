@@ -2,6 +2,7 @@ import { NavidromeClient, PAGE_SIZE } from '@cove/core';
 import type { QueueEntry } from '@cove/core';
 import { QueryClient } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
+import { creditOptions, mediaArtist } from '../search/track-credits';
 import { createCarCatalog } from './car-catalog';
 
 const song = {
@@ -22,7 +23,11 @@ function setup() {
   const cache = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   });
-  return { library, cache, catalog: createCarCatalog(cache, library) };
+  return {
+    library,
+    cache,
+    catalog: createCarCatalog(cache, library, 'connection'),
+  };
 }
 
 it('exposes queue entries outside the first page with distinct ids for repeated songs', async () => {
@@ -73,4 +78,47 @@ it('selects the exact occurrence from a playlist and rejects a stale selection a
     entry: [song, { ...song, id: 'replacement' }],
   });
   await expect(selection.seed(signal)).resolves.toEqual([]);
+});
+
+it('refreshes native and car queue credits without changing the queue identity', async () => {
+  const { cache, catalog } = setup();
+  const track = {
+    ...song,
+    provider: 'deezer' as const,
+    target: 'deezer:track:42',
+  };
+  const queued = {
+    ...song,
+    id: track.target,
+    providerPlayback: { track, sessionId: 'session' },
+  };
+  const queue = [{ key: 'one', song: queued }];
+  const [before] = await catalog.children('queue', queue);
+  expect(before?.artist).toBe('Artist');
+  cache.setQueryData(creditOptions(null, 'connection', track, true).queryKey, [
+    'Artist',
+    'Guest',
+  ]);
+  expect(mediaArtist(cache, 'connection', queued)).toBe('Artist, Guest');
+  expect(mediaArtist(cache, 'other', queued)).toBe('Artist');
+  expect(mediaArtist(cache, 'connection', song)).toBe('Artist');
+  const [after] = await catalog.children('queue', queue);
+  expect(after).toEqual({ ...before, artist: 'Artist, Guest' });
+  expect(queued.artist).toBe('Artist');
+});
+
+it('includes inline provider credits before any lookup', () => {
+  const { cache } = setup();
+  const track = {
+    ...song,
+    provider: 'deezer' as const,
+    target: 'deezer:track:42',
+    contributors: ['Guest', 'Artist'],
+  };
+  expect(
+    mediaArtist(cache, 'connection', {
+      ...song,
+      providerPlayback: { track, sessionId: 'session' },
+    }),
+  ).toBe('Artist, Guest');
 });
