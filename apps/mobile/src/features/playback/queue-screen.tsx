@@ -29,6 +29,7 @@ import { Notice, Screen } from '../../components/ui/screen';
 import { colors } from '../../theme/tokens';
 import { QueueModeButtons } from './queue-mode-buttons';
 import { useSongActions } from './song-actions';
+import { SwipeTrack } from './swipe-track';
 import { queueDropTarget } from './queue-drop';
 
 const rowHeight = 64;
@@ -67,10 +68,12 @@ const QueueTrack = memo(function QueueTrack({
   children,
   current = false,
   onPlay,
+  onRemove,
 }: {
   song: QueueSong;
   children?: ReactNode;
   current?: boolean;
+  onRemove?: () => void;
   onPlay?: () => void;
 }) {
   const artwork = usePlaybackArtwork();
@@ -96,22 +99,15 @@ const QueueTrack = memo(function QueueTrack({
     </>
   );
 
-  return (
+  const row = (body?: React.ComponentProps<typeof Pressable>) => (
     <View
       style={{ height: rowHeight }}
       className={`mx-2 flex-row items-center rounded-xl pl-2 ${current ? 'bg-secondary' : 'bg-background'}`}
     >
-      {onPlay ? (
+      {body ? (
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Play ${song.title} by ${artists ?? song.artist}`}
+          {...body}
           accessibilityState={{ selected: current }}
-          onPress={onPlay}
-          onLongPress={showActions}
-          accessibilityActions={[{ name: 'longpress', label: 'Song actions' }]}
-          onAccessibilityAction={({ nativeEvent }) => {
-            if (nativeEvent.actionName === 'longpress') showActions();
-          }}
           className="min-h-12 flex-1 flex-row items-center gap-3 pr-3"
         >
           {content}
@@ -124,6 +120,18 @@ const QueueTrack = memo(function QueueTrack({
       {children}
     </View>
   );
+  if (!onPlay) return row();
+  return (
+    <SwipeTrack
+      key={current ? 'current' : 'queued'}
+      onRemove={onRemove}
+      label={`Play ${song.title} by ${artists ?? song.artist}`}
+      onPress={onPlay}
+      showActions={showActions}
+    >
+      {(body) => row(body)}
+    </SwipeTrack>
+  );
 });
 
 function renderPreview(entry: QueueEntry) {
@@ -134,7 +142,7 @@ export function QueueScreen({ onBack }: { onBack: () => void }) {
   const { entries, currentIndex, error } = usePlaybackQueue();
   // Keep the track in view with enough context to show what played before it.
   const [initialScrollIndex] = useState(() => Math.max(0, currentIndex - 2));
-  const { move, enqueue, playEntry } = usePlaybackActions();
+  const { move, enqueue, playEntry, remove } = usePlaybackActions();
   const firstUpcoming = currentIndex + 1;
   const upcomingCount = entries.length - firstUpcoming;
   const target = useCallback(
@@ -166,6 +174,7 @@ export function QueueScreen({ onBack }: { onBack: () => void }) {
         song={item.song}
         current={index === currentIndex}
         onPlay={() => playEntry(item.key)}
+        onRemove={index === currentIndex ? undefined : () => remove(item.key)}
       >
         {index !== currentIndex && (
           <DragHandle
@@ -189,6 +198,7 @@ export function QueueScreen({ onBack }: { onBack: () => void }) {
       firstUpcoming,
       moveWithinUpcoming,
       playEntry,
+      remove,
       upcomingCount,
     ],
   );

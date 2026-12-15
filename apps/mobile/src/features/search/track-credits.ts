@@ -1,5 +1,23 @@
-import { queryOptions } from '@tanstack/react-query';
-import type { ProviderTrack, ZenSyncClient } from '@cove/core';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import type { ProviderTrack, QueueSong, ZenSyncClient } from '@cove/core';
+
+function creditKey(providerKey: string, target?: string) {
+  return ['providers', providerKey, 'track-credits', target] as const;
+}
+
+// Native queue construction and car browsing must not wait on a network request.
+export function mediaArtist(
+  cache: QueryClient,
+  providerKey: string,
+  song: QueueSong,
+) {
+  const track = song.providerPlayback?.track;
+  if (!track) return song.artist;
+  return artistNames(
+    track,
+    cache.getQueryData<string[]>(creditKey(providerKey, track.target)),
+  );
+}
 
 export function creditOptions(
   providers: Pick<ZenSyncClient, 'search'> | null,
@@ -8,7 +26,7 @@ export function creditOptions(
   visible: boolean,
 ) {
   return queryOptions({
-    queryKey: ['providers', providerKey, 'track-credits', track?.target],
+    queryKey: creditKey(providerKey, track?.target),
     enabled:
       !!providers &&
       visible &&

@@ -19,6 +19,9 @@ import type {
   Song,
   StreamQuality,
 } from '@cove/core';
+import { useQueryClient } from '@tanstack/react-query';
+import { mediaArtist } from '../search/track-credits';
+import { useTrackArtists } from '../search/track-artists';
 import { useAudioEngine } from '../../platform/audio';
 import type { AudioStatus, AudioTrack } from '../../platform/audio.types';
 import { createStreamPrefetch } from '../../platform/stream-prefetch';
@@ -78,6 +81,7 @@ export type PlaybackActions = {
     song: QueueSong | readonly QueueSong[],
     position: 'next' | 'last',
   ) => void;
+  remove: (key: string) => void;
   move: (fromKey: string, toKey: string) => void;
   toggle: () => void;
   pause: () => void;
@@ -105,6 +109,7 @@ export function providerSong(track: ProviderTrack): QueueSong {
 }
 export function PlaybackProvider({ children }: PropsWithChildren) {
   const { library, providers, providerKey } = useServices();
+  const cache = useQueryClient();
   const { session } = useSession();
   const accountId = session?.accountId ?? '';
   const scope = playbackScope(library.connection);
@@ -145,6 +150,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const currentIndex = resume?.index ?? nativeIndex;
   const currentEntry = entries[currentIndex];
   const current = currentEntry?.song;
+  // Credits can arrive after the native player has already started this entry.
+  const currentArtists = useTrackArtists(current?.providerPlayback?.track);
   usePlaybackReporting(
     library,
     current?.providerPlayback ? undefined : currentEntry,
@@ -177,7 +184,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       engine.metadata({
         mediaId: queueMediaId(key),
         title: song.title,
-        artist: song.artist,
+        artist: currentArtists ?? song.artist,
         album: song.album,
         artwork: song.providerPlayback
           ? song.providerPlayback.track.artwork
@@ -186,7 +193,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     } catch {
       setError('System playback controls are unavailable.');
     }
-  }, [currentEntry, engine, library]);
+  }, [currentEntry, currentArtists, engine, library]);
   useEffect(() => {
     if (
       !resume ||
@@ -249,7 +256,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           ...providers.stream(provider.track, provider.sessionId),
           mediaId,
           title,
-          artist,
+          artist: mediaArtist(cache, providerKey, song),
           album,
           duration,
         };
@@ -274,7 +281,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       return {
         mediaId: queueMediaId(key),
         title: song.title,
-        artist: song.artist,
+        artist: mediaArtist(cache, providerKey, song),
         album: song.album,
         artwork: artwork(song),
       };
@@ -700,6 +707,33 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           AccessibilityInfo.announceForAccessibility(text);
         });
       },
+      remove(key) {
+        run(() => {
+          const entries = entriesRef.current;
+          const index = entries.findIndex((entry) => entry.key === key);
+          const removed = entries[index];
+          if (!removed || index === currentLogicalIndex()) return;
+
+          if (index < window.current.start) {
+            window.current.start--;
+            window.current.end--;
+            setOffset(window.current.start);
+          } else if (index < window.current.end) {
+            engine.remove(index - window.current.start);
+            window.current.end--;
+          } else if (index >= nativeTarget()) {
+            deferredTail.current--;
+          }
+          originalOrder.current = originalOrder.current?.filter(
+            (entryKey) => entryKey !== key,
+          );
+          update(entries.filter((entry) => entry.key !== key));
+          fillNative();
+          AccessibilityInfo.announceForAccessibility(
+            `${removed.song.title} removed from queue.`,
+          );
+        });
+      },
       move(fromKey, toKey) {
         run(() => {
           const state = {
@@ -843,6 +877,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     };
   }, [
     accountId,
+    cache,
     engine,
     library,
     prefetch,
@@ -862,7 +897,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     if (Platform.OS === 'android' && status.playing) refillNative();
   }, [nativeIndex, refillNative, status.playing]);
 
-  useCarMedia(library, entries, actions);
+  useCarMedia(library, entries, actions, providerKey, currentArtists);
   const { restore, wrapRepeat, prefetchUpcoming } = actions;
   const nextKey = entries[currentIndex + 1]?.key;
   const followingKey = entries[currentIndex + 2]?.key;
