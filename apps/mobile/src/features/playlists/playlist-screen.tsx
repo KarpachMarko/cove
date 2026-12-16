@@ -1,5 +1,8 @@
+import { savePlaylistSnapshot } from '../downloads/playlist-snapshot';
+import { useDownloads } from '../downloads/downloads';
+import { useBrowse } from '../downloads/offline-library';
 import { Alert, View } from 'react-native';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -30,10 +33,20 @@ function renderPreview(entry: { song: Song }) {
 }
 
 export function PlaylistScreen({ id }: { id: string }) {
-  const { library } = useServices();
+  const { browse, prefix, options, offline, library } = useBrowse();
+  // Keep the editor mounted while a draft is open, including during network loss.
+  const [editing, setEditing] = useState(false);
+  const local = offline && !editing;
+  const { session } = useSession();
   const query = useQuery({
-    queryKey: ['library', 'playlist', id],
-    queryFn: ({ signal }) => library.playlist(id, signal),
+    ...(local ? options : {}),
+    queryKey: [...(local ? prefix : ['library']), 'playlist', id],
+    queryFn: async ({ signal }) => {
+      const result = await (local ? browse : library).playlist(id, signal);
+      if (!offline && !signal.aborted)
+        await savePlaylistSnapshot(session!.accountId!, result);
+      return result;
+    },
     staleTime: Infinity,
   });
   if (query.isPending)
@@ -54,11 +67,29 @@ export function PlaylistScreen({ id }: { id: string }) {
         />
       </Screen>
     );
-  return <PlaylistEditor key={id} playlist={query.data} />;
+  return (
+    <PlaylistEditor
+      key={local ? prefix.join() : id}
+      playlist={query.data}
+      setEditing={setEditing}
+    />
+  );
 }
-function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
+function PlaylistEditor({
+  playlist,
+  setEditing,
+}: {
+  playlist: PlaylistDetail;
+  setEditing: (editing: boolean) => void;
+}) {
   const { library } = useServices();
   const { session } = useSession();
+  const { batch, saved } = useDownloads();
+  const { offline } = useBrowse();
+  const downloaded = useMemo(
+    () => new Set(saved.data?.map((item) => item.song.id)),
+    [saved.data],
+  );
   const playback = usePlaybackActions();
   const busy = usePlaybackBusy();
   const cache = useQueryClient();
@@ -90,6 +121,10 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
         playlist.id,
         entries.map((entry) => entry.song.id),
       );
+      await savePlaylistSnapshot(session!.accountId!, {
+        ...playlist,
+        entry: entries.map((e) => e.song),
+      });
       cache.setQueryData(['library', 'playlist', playlist.id], {
         ...playlist,
         entry: entries.map((entry) => entry.song),
@@ -117,6 +152,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
       try {
         await save.mutateAsync(value.entries);
         form.reset({ entries: value.entries });
+        setEditing(false);
       } catch {
         /* Retain the draft and expose the retry below. */
       }
@@ -151,6 +187,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
         {(field) => {
           const reorder = (from: number, to: number) => {
             if (!writable || save.isPending) return;
+            setEditing(true);
             save.reset();
             const last = field.state.value.length - 1;
             field.handleChange(
@@ -179,10 +216,20 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                     title={playlist.name}
                     subtitle={`${playlist.entry.length} songs · ${writable ? 'Reorder and save your playlist' : 'Read-only playlist'}`}
                   />
+                  {offline && writable && (
+                    <Text variant="caption" className="px-5 pb-3">
+                      Reconnect to save your draft or discard it to view
+                      downloaded tracks.
+                    </Text>
+                  )}
                   <View className="flex-row gap-3 px-5 pb-4">
                     <Button
                       className="flex-1"
-                      disabled={!field.state.value.length || busy}
+                      disabled={
+                        !field.state.value.length ||
+                        busy ||
+                        (offline && writable)
+                      }
                       onPress={() =>
                         playback.play(
                           field.state.value.map((entry) => entry.song),
@@ -194,7 +241,11 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                     <Button
                       className="flex-1"
                       variant="secondary"
-                      disabled={!field.state.value.length || busy}
+                      disabled={
+                        !field.state.value.length ||
+                        busy ||
+                        (offline && writable)
+                      }
                       onPress={() =>
                         playback.play(
                           field.state.value.map((entry) => entry.song),
@@ -206,6 +257,25 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                       Shuffle
                     </Button>
                   </View>
+                  {!offline && playlist.entry.length > 0 && (
+                    <View className="px-5 pb-4">
+                      <Button
+                        variant="secondary"
+                        loading={batch.isPending}
+                        disabled={playlist.entry.every((song) =>
+                          downloaded.has(song.id),
+                        )}
+                        onPress={() =>
+                          batch.mutate({
+                            songs: playlist.entry,
+                            keepExisting: true,
+                          })
+                        }
+                      >
+                        Download playlist
+                      </Button>
+                    </View>
+                  )}
                   {writable && (
                     <View className="gap-2 px-5 pb-4">
                       <form.Subscribe
@@ -218,7 +288,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                           <View className="flex-row gap-2">
                             <Button
                               className="flex-1"
-                              disabled={!state.dirty}
+                              disabled={!state.dirty || offline}
                               loading={state.submitting}
                               onPress={() => {
                                 void form.handleSubmit();
@@ -231,6 +301,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                               disabled={!state.dirty || state.submitting}
                               onPress={() => {
                                 form.reset();
+                                setEditing(false);
                                 save.reset();
                               }}
                             >
@@ -268,8 +339,9 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                     dirty || save.isPending ? playlist.id : undefined
                   }
                   onRemoveFromPlaylist={
-                    writable && !save.isPending
+                    writable && !offline && !save.isPending
                       ? () => {
+                          setEditing(true);
                           save.reset();
                           field.handleChange(
                             form.state.values.entries.filter(
@@ -287,7 +359,7 @@ function PlaylistEditor({ playlist }: { playlist: PlaylistDetail }) {
                     )
                   }
                   trailing={
-                    writable && !save.isPending ? (
+                    writable && !offline && !save.isPending ? (
                       <DragHandle
                         title={item.song.title}
                         dragHandleRef={dragHandleRef}

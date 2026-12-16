@@ -27,6 +27,7 @@ const config: ExpoConfig = {
     'expo-dev-client',
     'expo-asset',
     'expo-sqlite',
+    'expo-background-task',
     './plugins/with-offline-backup.ts',
     './plugins/with-clear-navigation-bar.ts',
     'expo-secure-store',

@@ -1,3 +1,4 @@
+import { useBrowse } from '../downloads/offline-library';
 import { useTrackArtists } from '../search/track-artists';
 import {
   createContext,
@@ -28,7 +29,7 @@ import type {
   QueueSong,
   Song,
 } from '@cove/core';
-import { useServices } from '../../app/session';
+
 import { ActionDrawer } from '../../components/ui/action-drawer';
 import { Pressable } from '../../components/ui/pressable';
 import { Artwork } from '../../components/ui/artwork';
@@ -150,7 +151,7 @@ const MediaActions = memo(function MediaActions({
   close: (afterClose?: () => void) => void;
   onReplaceSong: (song: Song) => void;
 }) {
-  const { library, providers } = useServices();
+  const { library, providers, browse, prefix, options, offline } = useBrowse();
   const { enqueue, artwork } = usePlaybackActions();
   const downloads = useDownloads();
   const song = 'song' in target ? target.song : undefined;
@@ -159,8 +160,9 @@ const MediaActions = memo(function MediaActions({
     'providerAlbum' in target ? target.providerAlbum : undefined;
   const albumId = album?.id;
   const details = useQuery({
-    queryKey: ['library', 'album', albumId],
-    queryFn: ({ signal }) => library.album(albumId!, signal),
+    ...options,
+    queryKey: [...prefix, 'album', albumId],
+    queryFn: ({ signal }) => browse.album(albumId!, signal),
     enabled: Boolean(albumId),
   });
   const songs = song ? [song] : (details.data?.song ?? []);
@@ -194,7 +196,13 @@ const MediaActions = memo(function MediaActions({
           </Text>
         </View>
       </View>
-      {providerAlbum ? (
+      {offline &&
+      (providerAlbum ||
+        provider ||
+        (song && !downloaded) ||
+        panel !== 'actions') ? (
+        <Notice title="Connect to use this action" />
+      ) : providerAlbum ? (
         <ProviderAlbumActions album={providerAlbum} close={close} />
       ) : album && details.isPending ? (
         <Loading />
@@ -227,7 +235,7 @@ const MediaActions = memo(function MediaActions({
         />
       ) : (
         <View>
-          {'song' in target && target.onRemoveFromPlaylist && (
+          {!offline && 'song' in target && target.onRemoveFromPlaylist && (
             <Action
               icon={Trash2}
               label="Remove from playlist"
@@ -237,7 +245,7 @@ const MediaActions = memo(function MediaActions({
               }}
             />
           )}
-          {!provider && (
+          {!offline && !provider && (
             <Action
               icon={Download}
               label={
@@ -283,19 +291,25 @@ const MediaActions = memo(function MediaActions({
           {provider && (
             <ProviderSongRequest key={provider.target} track={provider} />
           )}
-          <Action
-            icon={ListPlus}
-            label="Add to playlist"
-            onPress={() => setPanel('playlist')}
-          />
-          {song && !provider && providers && (
+          {offline ? (
+            <Text variant="caption">
+              Connect to download or edit your library.
+            </Text>
+          ) : (
+            <Action
+              icon={ListPlus}
+              label="Add to playlist"
+              onPress={() => setPanel('playlist')}
+            />
+          )}
+          {song && !offline && !provider && providers && (
             <Action
               icon={AudioLines}
               label="Replace song"
               onPress={() => close(() => onReplaceSong(song))}
             />
           )}
-          {!provider && providers && (
+          {!offline && !provider && providers && (
             <Action
               icon={Trash2}
               label={

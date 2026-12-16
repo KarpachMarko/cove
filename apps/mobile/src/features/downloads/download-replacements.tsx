@@ -45,6 +45,7 @@ function RefreshDownload({
         library.stream(updated.id, copy.quality),
         {
           signal,
+          artwork: library.artwork(updated.coverArt, 480),
           replaces: { id: source, file: copy.file },
           watchNetwork: (block) => watchDownloadNetwork(account, block),
         },

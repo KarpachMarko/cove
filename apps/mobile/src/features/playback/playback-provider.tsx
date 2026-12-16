@@ -19,7 +19,7 @@ import type {
   Song,
   StreamQuality,
 } from '@cove/core';
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { mediaArtist } from '../search/track-credits';
 import { useTrackArtists } from '../search/track-artists';
 import { useAudioEngine } from '../../platform/audio';
@@ -831,7 +831,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       },
       async prefetchUpcoming(signal) {
         const index = currentLogicalIndex();
-        if (index < 0 || !latest.current.status.playing) return;
+        if (
+          !onlineManager.isOnline() ||
+          index < 0 ||
+          !latest.current.status.playing
+        )
+          return;
         const upcoming = entriesRef.current.slice(index + 1, index + 3);
         const quality = queueQuality.current;
         for (const { song, key } of upcoming) {
@@ -1034,9 +1039,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const queueError =
     error ??
     (status.failed
-      ? current?.providerPlayback
-        ? 'Provider playback failed. Check ZenSync and the stream:read permission on your API key.'
-        : 'Could not play this track. Check your Navidrome connection.'
+      ? !onlineManager.isOnline()
+        ? 'This track is unavailable offline. Connect or choose a download.'
+        : current?.providerPlayback
+          ? 'Provider playback failed. Check ZenSync and the stream:read permission on your API key.'
+          : 'Could not play this track. Check your Navidrome connection.'
       : undefined);
   const quality = current ? sourceQuality.current.get(current) : undefined;
   const queue = useMemo(

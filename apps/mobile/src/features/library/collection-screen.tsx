@@ -1,3 +1,4 @@
+import { useBrowse } from '../downloads/offline-library';
 import {
   fetchMore,
   PaginationFooter,
@@ -12,7 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParams } from '../../app/navigation-types';
 import type { Album, Artist, Playlist, Song } from '@cove/core';
-import { useServices } from '../../app/session';
+
 import {
   albumPages,
   useAlbums,
@@ -143,7 +144,7 @@ function Collection({ kind, title }: RootStackParams['Collection']) {
   const openActions = useSongActions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
-  const { library } = useServices();
+  const { library, offline } = useBrowse();
   const cache = useQueryClient();
   const allSongs = useAllSongs(kind === 'songs');
   const { play: playQueue } = usePlaybackActions();
@@ -216,7 +217,7 @@ function Collection({ kind, title }: RootStackParams['Collection']) {
   const closeSorting = useCallback(() => setSorting(false), []);
   function openSorting() {
     setSorting(true);
-    if (kind === 'albums') {
+    if (!offline && kind === 'albums') {
       for (const order of Object.values(albumOrders)) {
         const options = albumPages(library, order);
         if (order !== albumOrder && !cache.getQueryData(options.queryKey))
@@ -274,7 +275,11 @@ function Collection({ kind, title }: RootStackParams['Collection']) {
           ) : (
             <Notice
               title={`No ${title.toLowerCase()} yet`}
-              message="Your Navidrome collection will appear here."
+              message={
+                offline
+                  ? 'Connect to browse your full library.'
+                  : 'Your Navidrome collection will appear here.'
+              }
             />
           )
         }

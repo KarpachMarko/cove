@@ -19,7 +19,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParams } from '../../app/navigation-types';
-import { useServices } from '../../app/session';
+import { useBrowse } from '../downloads/offline-library';
 import { useAlbums } from './queries';
 import { Artwork } from '../../components/ui/artwork';
 import { Text } from '../../components/ui/text';
@@ -47,7 +47,7 @@ export function LibraryScreen() {
   const albums = useAlbums();
   const { width } = useWindowDimensions();
   const columns = Math.max(2, Math.floor((width - 26) / 160));
-  const { library } = useServices();
+  const { library, offline } = useBrowse();
   const recent = albums.data?.pages[0]?.slice(0, 12) ?? [];
   return (
     <Screen>
@@ -96,11 +96,11 @@ export function LibraryScreen() {
         </View>
         <View className="flex-row items-center justify-between px-5 pb-2 pt-4">
           <Text variant="heading" accessibilityRole="header">
-            Recently added
+            {offline ? 'Downloaded albums' : 'Recently added'}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="See all recently added albums"
+            accessibilityLabel="See all albums"
             onPress={() =>
               navigation.navigate('Collection', {
                 kind: 'albums',
@@ -124,7 +124,9 @@ export function LibraryScreen() {
               }}
             />
           ) : (
-            <Notice title="No albums yet" />
+            <Notice
+              title={offline ? 'No downloaded albums' : 'No albums yet'}
+            />
           )
         ) : (
           <View className="flex-row flex-wrap px-[13px]">

@@ -2,7 +2,12 @@ import * as Crypto from 'expo-crypto';
 import { offlineStore } from '../platform/offline-store';
 import { createContext, useContext, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  onlineManager,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { NavidromeClient, ZenSyncClient } from '@cove/core';
 import type { Session } from '@cove/core';
 import { credentials } from '../platform/credentials';
@@ -108,13 +113,28 @@ export function useSession() {
   if (!value) throw new Error('SessionProvider is missing.');
   return value;
 }
+class LibraryClient extends NavidromeClient {
+  constructor(
+    connection: Session['navidrome'],
+    private readonly account: string,
+  ) {
+    super(connection);
+  }
+  override artwork(id?: string, size?: number) {
+    return onlineManager.isOnline()
+      ? super.artwork(id, size)
+      : offlineStore.artwork(this.account, id);
+  }
+}
+
 export function useServices() {
   const { session } = useSession();
   const navidrome = session?.navidrome;
+  const account = session?.accountId;
   const zensync = session?.zensync;
   const library = useMemo(
-    () => (navidrome ? new NavidromeClient(navidrome) : null),
-    [navidrome],
+    () => (navidrome ? new LibraryClient(navidrome, account ?? '') : null),
+    [navidrome, account],
   );
   const providers = useMemo(
     () => (zensync ? new ZenSyncClient(zensync) : null),

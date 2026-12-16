@@ -1,57 +1,16 @@
+import { resolveGroups } from './download-groups';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import type { NetInfoState } from '@react-native-community/netinfo';
 import { useIsMutating, useQuery } from '@tanstack/react-query';
-import type { NavidromeClient, Song } from '@cove/core';
+
 import { useServices, useSession } from '../../app/session';
-import { downloadAllowed } from './download-network';
-import type { DownloadPreferences } from './download-preferences';
+import { downloadAllowed, watchDownloadNetwork } from './download-network';
+import { offlineStore } from '../../platform/offline-store';
+
 import { useDownloadPreferences } from './use-download-preferences';
 import { useDownloadBatch } from './downloads';
-
-async function resolveSources(
-  library: NavidromeClient,
-  preferences: DownloadPreferences,
-  signal: AbortSignal,
-) {
-  const songs = new Map<string, Song>();
-  const albumIds = new Set<string>();
-  let failed = false;
-
-  // Keep the reachable sources even when an album or playlist has been removed.
-  async function trySource(read: () => Promise<void>) {
-    try {
-      await read();
-    } catch (error) {
-      if (signal.aborted) throw error;
-      failed = true;
-    }
-  }
-
-  for (const source of preferences.sources) {
-    if (source.kind === 'album') {
-      albumIds.add(source.id);
-      continue;
-    }
-    await trySource(async () => {
-      if (source.kind === 'artist') {
-        const { album } = await library.artist(source.id, signal);
-        for (const item of album) albumIds.add(item.id);
-      } else {
-        const { entry } = await library.playlist(source.id, signal);
-        for (const song of entry) songs.set(song.id, song);
-      }
-    });
-  }
-  for (const id of albumIds) {
-    await trySource(async () => {
-      const { song } = await library.album(id, signal);
-      for (const track of song) songs.set(track.id, track);
-    });
-  }
-  return { songs: [...songs.values()], failed };
-}
 
 export function useAutoDownloadStatus() {
   const { settings } = useDownloadPreferences();
@@ -98,9 +57,7 @@ export function useAutoDownloadStatus() {
     ],
     queryFn: async ({ signal }) => {
       const request = preferences!;
-      if (request.all)
-        return { songs: await library.allSongs(signal), failed: false };
-      return resolveSources(library, request, signal);
+      return resolveGroups(session!.accountId!, library, request, signal);
     },
     enabled: ready,
     refetchInterval: ready && !active ? 5 * 60_000 : false,
@@ -109,18 +66,52 @@ export function useAutoDownloadStatus() {
     networkMode: 'always',
     staleTime: 60_000,
   });
-  return { catalog, configured, allowed, ready };
+  return { catalog, configured, allowed, ready, foreground };
 }
 
 export function AutoDownloads() {
-  const { catalog, ready } = useAutoDownloadStatus();
+  const { catalog, ready, allowed, foreground } = useAutoDownloadStatus();
+  const { session } = useSession();
+  const account = session!.accountId!;
+  const { library } = useServices();
+  // Backfill older downloads and artwork that failed independently of the audio.
+  useQuery({
+    queryKey: ['download-artwork', account],
+    enabled: allowed && foreground,
+    staleTime: 60 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal.addEventListener('abort', abort, { once: true });
+      const stop = await watchDownloadNetwork(account, abort);
+      try {
+        const ids = new Set(
+          (await offlineStore.list(account)).map((copy) => copy.song.coverArt),
+        );
+        for (const id of ids) {
+          if (signal.aborted || controller.signal.aborted) break;
+          if (!id || offlineStore.artwork(account, id)) continue;
+          const url = library.artwork(id, 480);
+          if (url)
+            await offlineStore
+              .saveCover(account, id, url, controller.signal)
+              .catch(() => undefined);
+        }
+        return true;
+      } finally {
+        stop();
+        signal.removeEventListener('abort', abort);
+      }
+    },
+  });
   const { mutate } = useDownloadBatch();
   const { data, dataUpdatedAt } = catalog;
   useEffect(() => {
-    if (!ready || !data?.songs.length) return;
+    if (!ready || !data?.groups.length) return;
     const controller = new AbortController();
     mutate({
-      songs: data.songs,
+      groups: data.groups,
       signal: controller.signal,
       keepExisting: true,
     });

@@ -1,3 +1,4 @@
+import { useBrowse } from '../downloads/offline-library';
 import { ProviderSearchButton } from '../search/provider-search-button';
 import { useSongActions } from '../playback/song-actions';
 import { SectionList, View } from 'react-native';
@@ -5,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParams } from '../../app/navigation-types';
-import { useServices } from '../../app/session';
+
 import { CatalogHeading } from '../../components/ui/catalog-heading';
 import { Text } from '../../components/ui/text';
 import { artistReleaseSections } from './artist-releases';
@@ -15,18 +16,19 @@ export function ArtistScreen({ id, title }: { id?: string; title: string }) {
   const openActions = useSongActions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
-  const { library } = useServices();
+  const { library, browse, prefix, options, offline } = useBrowse();
   const query = useQuery({
-    queryKey: ['library', 'artist', id ?? ['name', title]],
+    ...options,
+    queryKey: [...prefix, 'artist', id ?? ['name', title]],
     queryFn: async ({ signal }) => {
-      if (id) return library.artist(id, signal);
-      const { artist } = await library.search(title, 0, signal);
+      if (id) return browse.artist(id, signal);
+      const { artist } = await browse.search(title, 0, signal);
       const exact = artist.filter(
         (item) => item.name.toLowerCase() === title.toLowerCase(),
       );
       if (exact.length !== 1)
         throw new Error(`Could not find a unique artist named ${title}.`);
-      return library.artist(exact[0]!.id, signal);
+      return browse.artist(exact[0]!.id, signal);
     },
   });
   if (query.isPending)
@@ -67,7 +69,7 @@ export function ArtistScreen({ id, title }: { id?: string; title: string }) {
                 800,
               )}
             />
-            <ProviderSearchButton query={query.data.name} />
+            {!offline && <ProviderSearchButton query={query.data.name} />}
           </>
         }
         renderSectionHeader={({ section }) => (

@@ -1,10 +1,11 @@
+import { useBrowse } from '../downloads/offline-library';
 import { ProviderSearchButton } from '../search/provider-search-button';
 import { useSongActions } from '../playback/song-actions';
 import { useCallback } from 'react';
 import type { Song } from '@cove/core';
 import { FlatList, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { useServices } from '../../app/session';
+
 import {
   usePlaybackActions,
   usePlaybackBusy,
@@ -19,12 +20,13 @@ import { Loading, Notice, Screen } from '../../components/ui/screen';
 export function AlbumScreen({ id }: { id: string }) {
   const links = useMediaLinks();
   const openActions = useSongActions();
-  const { library } = useServices();
+  const { library, browse, prefix, options, offline } = useBrowse();
   const playback = usePlaybackActions();
   const busy = usePlaybackBusy();
   const query = useQuery({
-    queryKey: ['library', 'album', id],
-    queryFn: ({ signal }) => library.album(id, signal),
+    ...options,
+    queryKey: [...prefix, 'album', id],
+    queryFn: ({ signal }) => browse.album(id, signal),
   });
   const playTrack = useCallback(
     (_: Song, index: number) => {
@@ -95,7 +97,9 @@ export function AlbumScreen({ id }: { id: string }) {
               </View>
               <Text variant="caption">{album.song.length} songs</Text>
             </View>
-            <ProviderSearchButton query={`${album.artist} ${album.name}`} />
+            {!offline && (
+              <ProviderSearchButton query={`${album.artist} ${album.name}`} />
+            )}
             <View className="flex-row gap-3 px-5 pb-5">
               <Button
                 className="flex-1"

@@ -1,3 +1,4 @@
+import { OfflineLibrary } from '../features/downloads/offline-library';
 import '../../global.css';
 import { AutoDownloads } from '../features/downloads/auto-downloads';
 import { DownloadReplacements } from '../features/downloads/download-replacements';
@@ -32,17 +33,23 @@ function AuthenticatedApp() {
   );
   return (
     <QueryClientProvider client={queryClient}>
-      <AutoDownloads />
-      <PlaybackProvider>
-        <DownloadReplacements />
-        <Navigation />
-      </PlaybackProvider>
+      <OfflineLibrary>
+        <AutoDownloads />
+        <PlaybackProvider>
+          <DownloadReplacements />
+          <Navigation />
+        </PlaybackProvider>
+      </OfflineLibrary>
     </QueryClientProvider>
   );
 }
 function ConnectedApp() {
   const { session } = useSession();
-  return session ? <AuthenticatedApp /> : <ConnectionScreen />;
+  return session ? (
+    <AuthenticatedApp key={session.accountId} />
+  ) : (
+    <ConnectionScreen />
+  );
 }
 export default function App() {
   const [queryClient] = useState(createQueryClient);

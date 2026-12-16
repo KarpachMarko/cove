@@ -24,6 +24,7 @@ export type Transfer = {
   song: z.infer<typeof songSchema>;
   bytes: number;
   total?: number;
+  resumeQuality?: DownloadQuality;
   blockedByNetwork?: boolean;
   lowSpace?: boolean;
   state: 'queued' | 'downloading' | 'failed';
@@ -61,3 +62,10 @@ export function audioExtension(bytes: Uint8Array): string | undefined {
 export function isAudioHeader(bytes: Uint8Array): boolean {
   return audioExtension(bytes) !== undefined;
 }
+
+export const savedPlaylistSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  ids: z.array(z.string()),
+});
+export type SavedPlaylist = z.infer<typeof savedPlaylistSchema>;
