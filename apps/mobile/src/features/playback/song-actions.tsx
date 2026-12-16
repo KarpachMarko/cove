@@ -212,7 +212,7 @@ const MediaActions = memo(function MediaActions({
           songs={songs}
           album={Boolean(album)}
           onBack={() => setPanel('actions')}
-          onDone={close}
+          onDone={() => close()}
         />
       ) : panel === 'playlist' ? (
         <AddToPlaylist
@@ -223,7 +223,7 @@ const MediaActions = memo(function MediaActions({
           excludePlaylistId={
             'song' in target ? target.excludePlaylistId : undefined
           }
-          onAdded={close}
+          onAdded={() => close()}
         />
       ) : (
         <View>
