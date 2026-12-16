@@ -5,6 +5,7 @@
   "scripts": {
     "start": "pnpm --filter @cove/mobile start",
     "android": "pnpm --filter @cove/mobile android",
+    "android:apk": "pnpm --filter @cove/mobile android:apk",
     "ios": "pnpm --filter @cove/mobile ios",
     "typecheck": "pnpm -r typecheck && tsc --noEmit -p tsconfig.tests.json",
     "lint": "eslint . --max-warnings 0",
