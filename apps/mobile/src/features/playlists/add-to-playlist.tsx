@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Playlist, ProviderTrack, QueueSong, Song } from '@cove/core';
-import { useServices } from '../../app/session';
+import { useServices, useSession } from '../../app/session';
+import { savePlaylistSnapshot } from '../downloads/playlist-snapshot';
 import { Pressable } from '../../components/ui/pressable';
 import type { PlaylistPosition } from './playlist-position';
 import { Button } from '../../components/ui/button';
@@ -26,6 +27,7 @@ export function AddToPlaylist({
   onAdded: () => void;
 }) {
   const { library, providers, providerKey } = useServices();
+  const { session } = useSession();
   const cache = useQueryClient();
   const playlists = usePlaylists();
   const preference = usePlaylistPosition();
@@ -56,9 +58,15 @@ export function AddToPlaylist({
             position,
           ),
     onSuccess: (_, { playlist }) => {
-      void cache.invalidateQueries({
-        queryKey: ['library', 'playlist', playlist.id],
-      });
+      const queryKey = ['library', 'playlist', playlist.id];
+      void cache
+        .fetchQuery({
+          queryKey,
+          staleTime: 0,
+          queryFn: ({ signal }) => library.playlist(playlist.id, signal),
+        })
+        .then((result) => savePlaylistSnapshot(session!.accountId!, result))
+        .catch(() => undefined);
       void cache.invalidateQueries({ queryKey: ['library', 'playlists'] });
       AccessibilityInfo.announceForAccessibility(`Added to ${playlist.name}`);
     },

@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, Pause, Play } from 'lucide-react-native';
 import { libraryMatch } from '@cove/core';
 import type { LyricsLine } from '@cove/core';
-import { useServices } from '../../app/session';
+import { useBrowse } from '../downloads/offline-library';
 import { Button, IconButton } from '../../components/ui/button';
 import { Pressable } from '../../components/ui/pressable';
 import { Loading, Notice, Screen } from '../../components/ui/screen';
@@ -21,7 +21,7 @@ import {
 
 export function LyricsScreen({ onBack }: { onBack: () => void }) {
   const { current } = usePlaybackQueue();
-  const { library } = useServices();
+  const { library, offline } = useBrowse();
   const { toggle } = usePlaybackActions();
   const { playing } = usePlaybackSummary();
   const provider = current?.providerPlayback?.track;
@@ -62,7 +62,9 @@ export function LyricsScreen({ onBack }: { onBack: () => void }) {
           onPress={toggle}
         />
       </View>
-      {query.isPending ? (
+      {offline && !query.data ? (
+        <Notice title="Connect to load lyrics" />
+      ) : query.isPending ? (
         <Loading />
       ) : query.isError ? (
         <Notice

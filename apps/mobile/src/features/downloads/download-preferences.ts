@@ -4,6 +4,7 @@ export const downloadSourceSchema = z.object({
   kind: z.enum(['album', 'artist', 'playlist']),
   id: z.string().min(1),
   name: z.string(),
+  limit: z.number().int().positive().optional(),
 });
 export type DownloadSource = z.infer<typeof downloadSourceSchema>;
 export const downloadNetworkSchema = z.enum(['wifi', 'any']);

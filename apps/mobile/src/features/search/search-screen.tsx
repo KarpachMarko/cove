@@ -1,3 +1,4 @@
+import { useBrowse } from '../downloads/offline-library';
 import {
   fetchMore,
   PaginationFooter,
@@ -30,7 +31,7 @@ import type {
   Song,
 } from '@cove/core';
 import type { RootStackParams } from '../../app/navigation-types';
-import { useServices } from '../../app/session';
+
 import { Search, X } from 'lucide-react-native';
 import { colors } from '../../theme/tokens';
 import { fieldError } from '../../components/ui/input';
@@ -108,7 +109,16 @@ export function CatalogSearch({
   const openActions = useSongActions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
-  const { library, providers, providerKey } = useServices();
+  const {
+    library,
+    providers: remote,
+    providerKey,
+    browse,
+    prefix,
+    options,
+    offline,
+  } = useBrowse();
+  const providers = offline ? undefined : remote;
   const playback = usePlaybackActions();
   const initialQuery = (providerQuery ?? recordingSearch?.source.title ?? '')
     .trim()
@@ -117,9 +127,10 @@ export function CatalogSearch({
   const sourceId = originalSong?.id;
   const [query, setQuery] = useState(initialQuery);
   const [touchedRows, setTouchedRows] = useState<Row[]>();
-  const [scope, setScope] = useState<SearchScope>(
+  const [selectedScope, setScope] = useState<SearchScope>(
     providerQuery === undefined ? 'all' : 'providers',
   );
+  const scope = offline ? 'library' : selectedScope;
   const form = useForm({
     defaultValues: { query: initialQuery },
     validators: { onSubmit: schema },
@@ -130,10 +141,10 @@ export function CatalogSearch({
   });
   // Keep library matching available in provider scope so known library recordings are deduplicated.
   const local = useInfiniteQuery({
-    queryKey: ['library', 'search', query],
+    ...options,
+    queryKey: [...prefix, 'search', query],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) =>
-      library.search(query, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => browse.search(query, pageParam, signal),
     getNextPageParam: (last, pages) =>
       last.song.length === PAGE_SIZE ? pages.length * PAGE_SIZE : undefined,
     enabled: Boolean(query),
@@ -234,7 +245,7 @@ export function CatalogSearch({
       },
     );
   }, [query, scope, libraryRows, providerRows, sourceId, originalSong]);
-  const rows = touchedRows ?? rankedRows;
+  const rows = offline ? rankedRows : (touchedRows ?? rankedRows);
   const rankedSongs = useMemo(
     () => rows.flatMap((row) => (row.kind === 'song' ? [row.data] : [])),
     [rows],
@@ -355,32 +366,34 @@ export function CatalogSearch({
                   </View>
                 )}
               </form.Field>
-              <View
-                accessibilityRole="tablist"
-                accessibilityLabel="Search scope"
-                className="flex-row rounded-xl bg-secondary p-1"
-              >
-                {scopes.map(({ value, label }) => (
-                  <Pressable
-                    key={value}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: scope === value }}
-                    onPress={() => setScope(value)}
-                    className={`min-h-12 flex-1 items-center justify-center rounded-lg px-1 py-2 ${scope === value ? 'bg-surface shadow-sm' : ''}`}
-                  >
-                    <Text
-                      variant="caption"
-                      className={
-                        scope === value
-                          ? 'font-semibold text-primary'
-                          : 'text-foreground'
-                      }
+              {!offline && (
+                <View
+                  accessibilityRole="tablist"
+                  accessibilityLabel="Search scope"
+                  className="flex-row rounded-xl bg-secondary p-1"
+                >
+                  {scopes.map(({ value, label }) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: scope === value }}
+                      onPress={() => setScope(value)}
+                      className={`min-h-12 flex-1 items-center justify-center rounded-lg px-1 py-2 ${scope === value ? 'bg-surface shadow-sm' : ''}`}
                     >
-                      {label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
+                      <Text
+                        variant="caption"
+                        className={
+                          scope === value
+                            ? 'font-semibold text-primary'
+                            : 'text-foreground'
+                        }
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
             </View>
           </>
         }

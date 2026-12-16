@@ -30,7 +30,7 @@ From the repository root, run `pnpm install --frozen-lockfile` once, then run:
 pnpm android:apk
 ```
 
-The script generates the Android project if needed and builds an ARM64 APK at
+The script applies the current Expo configuration without clearing the Android project and builds an ARM64 APK at
 `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`.
 It bundles JavaScript and requires no phone, emulator, or running Metro server.
 The default release configuration uses the debug signing key for local testing.

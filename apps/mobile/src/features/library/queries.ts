@@ -4,44 +4,55 @@ import {
   useQuery,
 } from '@tanstack/react-query';
 import { PAGE_SIZE, type NavidromeClient } from '@cove/core';
-import { useServices } from '../../app/session';
+import { useBrowse } from '../downloads/offline-library';
+import type { AlbumOrder } from '../downloads/offline-catalog';
+export type { AlbumOrder };
 export function useAllSongs(enabled: boolean) {
-  const { library } = useServices();
+  const { browse, prefix, options } = useBrowse();
   return useQuery({
-    queryKey: ['library', 'all-songs'],
-    queryFn: ({ signal }) => library.allSongs(signal),
+    ...options,
+    queryKey: [...prefix, 'all-songs'],
+    queryFn: ({ signal }) => browse.allSongs(signal),
     enabled,
   });
 }
-export type AlbumOrder = NonNullable<Parameters<NavidromeClient['albums']>[2]>;
 
-export function albumPages(library: NavidromeClient, order: AlbumOrder) {
+export function albumPages(
+  browse: Pick<NavidromeClient, 'albums'>,
+  order: AlbumOrder,
+  prefix: (string | number)[] = ['library'],
+) {
   return infiniteQueryOptions({
-    queryKey: ['library', 'albums', order],
+    queryKey: [...prefix, 'albums', order],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) =>
-      library.albums(pageParam, signal, order),
+    queryFn: ({ pageParam, signal }) => browse.albums(pageParam, signal, order),
     getNextPageParam: (last, pages) =>
       last.length === PAGE_SIZE ? pages.length * PAGE_SIZE : undefined,
   });
 }
 export function useAlbums(enabled = true, order: AlbumOrder = 'newest') {
-  const { library } = useServices();
-  return useInfiniteQuery({ ...albumPages(library, order), enabled });
+  const { browse, prefix, options } = useBrowse();
+  return useInfiniteQuery({
+    ...albumPages(browse, order, prefix),
+    ...options,
+    enabled,
+  });
 }
 export function useArtists(enabled = true) {
-  const { library } = useServices();
+  const { browse, prefix, options } = useBrowse();
   return useQuery({
-    queryKey: ['library', 'artists'],
-    queryFn: ({ signal }) => library.artists(signal),
+    ...options,
+    queryKey: [...prefix, 'artists'],
+    queryFn: ({ signal }) => browse.artists(signal),
     enabled,
   });
 }
 export function usePlaylists(enabled = true) {
-  const { library } = useServices();
+  const { browse, prefix, options } = useBrowse();
   return useQuery({
-    queryKey: ['library', 'playlists'],
-    queryFn: ({ signal }) => library.playlists(signal),
+    ...options,
+    queryKey: [...prefix, 'playlists'],
+    queryFn: ({ signal }) => browse.playlists(signal),
     enabled,
   });
 }

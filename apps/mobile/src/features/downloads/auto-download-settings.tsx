@@ -141,8 +141,9 @@ function DownloadControls({
           />
         </View>
         <Text variant="caption">
-          Cove checks for new songs while it’s open. Turning off automatic
-          downloads keeps copies already on this device.
+          Cove checks for new songs while open and when your device allows
+          background work. Turning off automatic downloads keeps copies already
+          on this device.
         </Text>
       </View>
       <View className="gap-2 rounded-2xl border border-line p-4">
@@ -150,7 +151,7 @@ function DownloadControls({
         <Text variant="caption">
           {preferences.all
             ? 'Your selections are saved while the whole library is enabled.'
-            : 'Choose albums, artists, and playlists to keep available offline.'}
+            : 'Tap a limit to cycle through 256 MB, 1 GB, 4 GB and unlimited. Limits stop new downloads and keep existing copies.'}
         </Text>
         {preferences.sources.map((source) => (
           <View
@@ -162,6 +163,28 @@ function DownloadControls({
               <Text variant="caption" className="capitalize">
                 {source.kind}
               </Text>
+              <Button
+                variant="ghost"
+                disabled={saving || preferences.all}
+                onPress={() => {
+                  const limits = [256, 1024, 4096].map(
+                    (mb) => mb * 1024 * 1024,
+                  );
+                  const limit = limits.find(
+                    (bytes) => bytes > (source.limit ?? 0),
+                  );
+                  void save({
+                    ...preferences,
+                    sources: preferences.sources.map((item) =>
+                      item === source ? { ...item, limit } : item,
+                    ),
+                  });
+                }}
+              >
+                {source.limit
+                  ? 'Limit: ' + source.limit / 1024 / 1024 + ' MB'
+                  : 'Limit: Unlimited'}
+              </Button>
             </View>
             <IconButton
               icon={X}

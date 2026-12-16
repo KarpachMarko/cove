@@ -7,7 +7,7 @@ export function downloadAllowed(
   state: NetInfoState,
   policy: DownloadPreferences['network'],
 ) {
-  if (!state.isConnected) return false;
+  if (!state.isConnected || state.isInternetReachable === false) return false;
   return (
     policy === 'any' ||
     ((state.type === 'wifi' || state.type === 'ethernet') &&

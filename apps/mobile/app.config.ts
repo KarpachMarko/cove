@@ -23,10 +23,21 @@ const config: ExpoConfig = {
     ],
   },
   plugins: [
-    ['expo-build-properties', { android: { minSdkVersion: 31 } }],
+    [
+      'expo-build-properties',
+      {
+        android: {
+          minSdkVersion: 31,
+          // Room constructs WorkManager's database by reflection during Android startup.
+          extraProguardRules:
+            '-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }',
+        },
+      },
+    ],
     'expo-dev-client',
     'expo-asset',
     'expo-sqlite',
+    'expo-background-task',
     './plugins/with-offline-backup.ts',
     './plugins/with-clear-navigation-bar.ts',
     'expo-secure-store',

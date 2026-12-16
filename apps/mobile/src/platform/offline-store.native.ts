@@ -14,6 +14,8 @@ import { fetch } from 'expo/fetch';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { songSchema, type Song } from '@cove/core';
 import {
+  savedPlaylistSchema,
+  type SavedPlaylist,
   audioExtension,
   downloadSchema,
   downloadReplacementSchema,
@@ -28,6 +30,8 @@ import type {
 } from '../features/downloads/download-model';
 
 const root = new Directory(Paths.document, 'cove-offline');
+const covers = new Map<string, string>();
+const fetchingCovers = new Map<string, Promise<void>>();
 const copies = new Map<string, Download>();
 const listeners = new Map<
   string,
@@ -84,7 +88,7 @@ async function initialize() {
   root.create({ intermediates: true, idempotent: true });
   const db = await openDatabaseAsync('index-v1.db', {}, root.uri);
   await db.execAsync(
-    'PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS downloads (account TEXT NOT NULL, song TEXT NOT NULL, manifest TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS attempts (account TEXT NOT NULL, song TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS download_replacements (account TEXT NOT NULL, id TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account, id)); PRAGMA user_version = 1;',
+    'PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS downloads (account TEXT NOT NULL, song TEXT NOT NULL, manifest TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS attempts (account TEXT NOT NULL, song TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account, song)); CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS download_replacements (account TEXT NOT NULL, id TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account, id)); CREATE TABLE IF NOT EXISTS offline_playlists (account TEXT NOT NULL, id TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(account,id)); CREATE TABLE IF NOT EXISTS covers (account TEXT NOT NULL, id TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(account,id)); PRAGMA user_version = 1;',
   );
   for (const row of await db.getAllAsync<{
     account: string;
@@ -92,12 +96,18 @@ async function initialize() {
     metadata: string;
   }>('SELECT * FROM attempts')) {
     try {
-      const song = songSchema.parse(JSON.parse(row.metadata));
+      const raw = JSON.parse(row.metadata) as unknown;
+      const song = songSchema.parse(raw);
+      const resumeQuality = downloadQualitySchema.safeParse(
+        raw && typeof raw === 'object' && 'resumeQuality' in raw
+          ? raw.resumeQuality
+          : undefined,
+      ).data;
       const id = key(row.account, row.song);
       if (!jobs.has(id))
         jobs.set(id, {
           controller: new AbortController(),
-          transfer: { song, bytes: 0, state: 'failed' },
+          transfer: { song, bytes: 0, state: 'failed', resumeQuality },
         });
     } catch {
       await db.runAsync(
@@ -146,7 +156,30 @@ async function initialize() {
       }
     }
   }
-  // Includes interrupted partial files and copies removed during the previous session.
+  const usedCovers = new Set<string>();
+  for (const [k, copy] of copies) {
+    if (copy.song.coverArt)
+      usedCovers.add(key((JSON.parse(k) as string[])[0]!, copy.song.coverArt));
+  }
+  for (const { account, id, file } of await db.getAllAsync<{
+    account: string;
+    id: string;
+    file: string;
+  }>('SELECT * FROM covers')) {
+    if (!usedCovers.has(key(account, id))) {
+      await db.runAsync(
+        'DELETE FROM covers WHERE account = ? AND id = ?',
+        account,
+        id,
+      );
+      continue;
+    }
+    if (/^[0-9a-f-]{36}\.(jpg|png)$/.test(file) && fileFor(file).exists) {
+      covers.set(key(account, id), file);
+      live.add(file);
+    }
+  }
+  // Reclaim interrupted files and copies removed during the previous session.
   for (const name of await readDirectoryAsync(root.uri)) {
     if (name.startsWith('index-v1.db') || live.has(name)) continue;
     const uri = fileFor(name).uri;
@@ -173,7 +206,135 @@ async function forgetAttempt(account: string, song: string) {
     );
 }
 
+async function saveCover(
+  account: string,
+  id: string,
+  url: string,
+  signal: AbortSignal,
+) {
+  const k = key(account, id);
+  if (covers.has(k) || closed.has(account) || signal.aborted) return;
+  const active = fetchingCovers.get(k);
+  if (active) return active;
+  const work = (async () => {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, 15000);
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        redirect: 'error',
+      });
+      const limit = 2 * 1024 * 1024;
+      if (
+        response.status !== 200 ||
+        response.redirected ||
+        !response.body ||
+        Number(response.headers.get('content-length')) > limit
+      )
+        return;
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.length;
+          if (size > limit) return;
+          chunks.push(value);
+        }
+      } finally {
+        await reader.cancel().catch(() => undefined);
+      }
+      if (
+        size < 8 ||
+        signal.aborted ||
+        closed.has(account) ||
+        Paths.availableDiskSpace < reserve + size
+      )
+        return;
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+      }
+      const ext =
+        bytes[0] === 255 && bytes[1] === 216
+          ? 'jpg'
+          : bytes[0] === 137 &&
+              bytes[1] === 80 &&
+              bytes[2] === 78 &&
+              bytes[3] === 71
+            ? 'png'
+            : undefined;
+      if (!ext) return;
+      const file = fileFor(Crypto.randomUUID() + '.' + ext);
+      file.create();
+      try {
+        const handle = file.open(FileMode.WriteOnly);
+        try {
+          await handle.writeBytes(bytes);
+        } finally {
+          handle.close();
+        }
+        const db = await database();
+        if (signal.aborted || closed.has(account)) {
+          file.delete();
+          return;
+        }
+        await db.runAsync(
+          'INSERT OR REPLACE INTO covers VALUES (?,?,?)',
+          account,
+          id,
+          file.name,
+        );
+        covers.set(k, file.name);
+      } catch {
+        if (file.exists) file.delete();
+      }
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+    }
+  })().finally(() => fetchingCovers.delete(k));
+  fetchingCovers.set(k, work);
+  return work;
+}
+
 export const offlineStore = {
+  saveCover,
+  artwork(account: string, id?: string) {
+    const file = id && covers.get(key(account, id));
+    return file ? fileFor(file).uri : undefined;
+  },
+  async playlists(account: string) {
+    const rows = await (
+      await database()
+    ).getAllAsync<{ metadata: string }>(
+      'SELECT metadata FROM offline_playlists WHERE account = ?',
+      account,
+    );
+    return rows.flatMap((row) => {
+      try {
+        return [savedPlaylistSchema.parse(JSON.parse(row.metadata))];
+      } catch {
+        return [];
+      }
+    });
+  },
+  async savePlaylist(account: string, playlist: SavedPlaylist) {
+    const db = await database();
+    if (!closed.has(account))
+      await db.runAsync(
+        'INSERT OR REPLACE INTO offline_playlists VALUES (?,?,?)',
+        account,
+        playlist.id,
+        JSON.stringify(playlist),
+      );
+  },
   async ready(): Promise<void> {
     await database();
   },
@@ -288,7 +449,10 @@ export const offlineStore = {
       transfer: { song, bytes: 0, state: 'queued' } as Transfer,
       done: undefined as Promise<void> | undefined,
     };
-    const cancel = () => controller.abort('cancelled');
+    const cancel = () =>
+      controller.abort(
+        options?.signal?.reason === 'expired' ? 'expired' : 'cancelled',
+      );
     options?.signal?.addEventListener('abort', cancel, { once: true });
     jobs.set(id, job);
     const register = async () => {
@@ -298,7 +462,10 @@ export const offlineStore = {
           'INSERT OR REPLACE INTO attempts VALUES (?, ?, ?)',
           account,
           song.id,
-          JSON.stringify(song),
+          JSON.stringify({
+            ...song,
+            resumeQuality: options?.recoverable ? quality : undefined,
+          }),
         );
       return db;
     };
@@ -348,6 +515,13 @@ export const offlineStore = {
         const total =
           Number(response.headers.get('content-length')) || undefined;
         job.transfer.total = total;
+        const checkQuota = (size: number) => {
+          if (options?.maxBytes !== undefined && size > options.maxBytes) {
+            controller.abort('cancelled');
+            throw new Error('Source limit reached');
+          }
+        };
+        checkQuota(total ?? 0);
         requireSpace(total);
         partial.create();
         const handle = partial.open(FileMode.WriteOnly);
@@ -360,6 +534,7 @@ export const offlineStore = {
             watch();
             if (controller.signal.aborted || closed.has(account))
               throw new Error('cancelled');
+            checkQuota(job.transfer.bytes + value.length);
             requireSpace(value.length);
             if (header.length < 16) {
               header = new Uint8Array([
@@ -428,6 +603,13 @@ export const offlineStore = {
           )
           .catch(() => undefined);
         if (jobs.get(id) === job) jobs.delete(id);
+        if (song.coverArt && options?.artwork)
+          await saveCover(
+            account,
+            song.coverArt,
+            options.artwork,
+            controller.signal,
+          ).catch(() => undefined);
       } catch {
         controller.abort();
         if (partial.exists) partial.delete();
@@ -508,6 +690,16 @@ export const offlineStore = {
     for (const file of retired.get(account) ?? [])
       if (fileFor(file).exists) fileFor(file).delete();
     retired.delete(account);
+    for (const [k, file] of covers) {
+      if ((JSON.parse(k) as string[])[0] !== account) continue;
+      if (fileFor(file).exists) fileFor(file).delete();
+      covers.delete(k);
+    }
+    await db.runAsync('DELETE FROM covers WHERE account = ?', account);
+    await db.runAsync(
+      'DELETE FROM offline_playlists WHERE account = ?',
+      account,
+    );
     await db.runAsync('DELETE FROM downloads WHERE account = ?', account);
     await db.runAsync('DELETE FROM attempts WHERE account = ?', account);
     await db.runAsync(

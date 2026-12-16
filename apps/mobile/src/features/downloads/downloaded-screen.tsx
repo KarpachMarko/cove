@@ -1,3 +1,4 @@
+import { useBrowse } from './offline-library';
 import { useEffect } from 'react';
 import { FlatList, View } from 'react-native';
 import Animated, {
@@ -9,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { RotateCcw, X } from 'lucide-react-native';
 import { Artwork } from '../../components/ui/artwork';
-import { useServices } from '../../app/session';
+
 import { Button, IconButton } from '../../components/ui/button';
 import { Text } from '../../components/ui/text';
 import {
@@ -76,7 +77,7 @@ function TransferRow({
   cancel: () => void;
   retry: () => void;
 }) {
-  const { library } = useServices();
+  const { library, offline } = useBrowse();
   const { song, total, bytes, state } = transfer;
   const failed = state === 'failed';
   const percent = total ? Math.min(100, Math.floor((bytes / total) * 100)) : 0;
@@ -110,6 +111,7 @@ function TransferRow({
         )}
       </View>
       <IconButton
+        disabled={offline && failed}
         icon={failed ? RotateCcw : X}
         label={
           failed

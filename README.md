@@ -23,13 +23,13 @@ In the app, enter your HTTPS Navidrome address, username, and password. Reverse-
 
 ## Offline listening
 
-Use a library song’s three-dot menu → **Download**, then open **Library → Downloaded** to play or shuffle saved songs without a connection. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Keep Cove open while downloading; interrupted transfers can be retried after restart. Disconnecting removes that account’s downloads.
+Use a library song’s three-dot menu → **Download** or open a playlist and tap **Download playlist**. Offline, Library and Search show saved tracks, albums, artists, and playlists you’ve opened or synced. Partially downloaded albums and playlists play only their saved tracks. **Library → Downloaded** shows transfers and storage use. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Cove retries interrupted manual downloads from the beginning when your device grants background time and credentials are available. You can also retry from Downloaded. Disconnecting removes that account’s downloads.
 
 Downloads require a rebuilt native app with Expo SQLite. Removed/replaced files are reclaimed on the next launch so tracks already loaded in a queue can finish playing. Provider tracks must first be added to Navidrome. Offline artwork and native background transfers are still pending.
 
 Tap anywhere on a provider song’s artwork or text to play it. Press and hold a provider album in search, on the artist page, or on its header to play, shuffle, or queue the album.
 
-Open an album’s three-dot menu or press and hold an album in the library to download it or add its tracks to the queue or a playlist. Use **Settings → Automatic downloads** to choose an allowed network and download the whole library or selected albums, artists, and playlists while Cove is open. The default allows unmetered Wi-Fi or Ethernet. Removing a selection keeps copies already on the device.
+Open an album’s three-dot menu or press and hold an album in the library to download it or add its tracks to the queue or a playlist. Use **Settings → Automatic downloads** to choose an allowed network and download the whole library or selected albums, artists, and playlists. Tap a source’s limit to cap future automatic audio downloads. Shared songs count once per source. Reducing the limit keeps existing copies. The default allows unmetered Wi-Fi or Ethernet. Removing a selection keeps copies already on the device.
 
 ## Structure
 

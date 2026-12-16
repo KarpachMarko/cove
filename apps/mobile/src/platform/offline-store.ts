@@ -1,6 +1,7 @@
 import type { DownloadPreferences } from '../features/downloads/download-preferences';
 import type { Song } from '@cove/core';
 import type {
+  SavedPlaylist,
   Download,
   DownloadQuality,
   DownloadReplacement,
@@ -8,6 +9,9 @@ import type {
 } from '../features/downloads/download-model';
 export type DownloadOptions = {
   signal?: AbortSignal;
+  maxBytes?: number;
+  artwork?: string;
+  recoverable?: boolean;
   keepExisting?: boolean;
   replaces?: { id: string; file: string };
   watchNetwork?: (block: () => void) => Promise<() => void>;
@@ -16,6 +20,15 @@ const unsupported = async (): Promise<never> => {
   throw new Error('Offline downloads require Android or iOS.');
 };
 export const offlineStore: {
+  saveCover(
+    account: string,
+    id: string,
+    url: string,
+    signal: AbortSignal,
+  ): Promise<void>;
+  artwork(account: string, id?: string): string | undefined;
+  playlists(account: string): Promise<SavedPlaylist[]>;
+  savePlaylist(account: string, playlist: SavedPlaylist): Promise<void>;
   ready(): Promise<void>;
   list(account: string): Promise<Download[]>;
   transfers(account: string): Transfer[];
@@ -54,6 +67,10 @@ export const offlineStore: {
   saveQuality(quality: DownloadQuality): Promise<void>;
 } = {
   ready: async () => {},
+  saveCover: unsupported,
+  artwork: () => undefined,
+  playlists: async () => [],
+  savePlaylist: unsupported,
   list: unsupported,
   transfers: () => [],
   transfer: () => undefined,

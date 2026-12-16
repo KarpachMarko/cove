@@ -1,3 +1,4 @@
+import { useBrowse } from '../downloads/offline-library';
 import { FlatList, View } from 'react-native';
 import { Pressable } from '../../components/ui/pressable';
 import { useNavigation } from '@react-navigation/native';
@@ -33,6 +34,13 @@ export function ProviderArtistScreen({ artist }: { artist: ProviderArtist }) {
   const songs = useLibrarySongs(artist.name).data ?? [];
   const openActions = useSongActions();
   const { visible, onViewableItemsChanged } = useVisibleRows();
+  const { offline } = useBrowse();
+  if (offline)
+    return (
+      <Screen>
+        <Notice title="Connect to browse this provider" />
+      </Screen>
+    );
   return (
     <Screen>
       <FlatList
@@ -171,6 +179,13 @@ export function ProviderAlbumScreen({ album }: { album: ProviderAlbum }) {
     catalog.data?.tracks.find(
       (track) => track.artist === artist && track.artistTarget,
     )?.artistTarget;
+  const { offline } = useBrowse();
+  if (offline)
+    return (
+      <Screen>
+        <Notice title="Connect to browse this provider" />
+      </Screen>
+    );
   return (
     <Screen>
       <FlatList

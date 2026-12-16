@@ -591,3 +591,76 @@ describe('temporary playback prefetch', () => {
     expect(existsSync(old)).toBe(false);
   });
 });
+
+describe('offline catalog persistence', () => {
+  it('restores playlists and shared artwork for only the downloading account', async () => {
+    const first = await store();
+    const snapshot = { id: 'p', name: 'Mix', ids: ['song', 'missing', 'song'] };
+    await first.savePlaylist('a', snapshot);
+    const jpeg = new Uint8Array([255, 216, 255, 1, 2, 3, 255, 217]);
+    state.fetch.mockImplementation(
+      async (url: string) => new Response(url.includes('cover') ? jpeg : audio),
+    );
+    for (const id of ['song', 'other'])
+      await first.download(
+        'a',
+        { ...song, id, coverArt: 'cover' },
+        'high',
+        'https://server/audio',
+        { artwork: 'https://server/cover?token=secret' },
+      );
+    expect(state.fetch).toHaveBeenCalledTimes(3);
+    const uri = first.artwork('a', 'cover')!;
+    expect([...readFileSync(uri)]).toEqual([...jpeg]);
+    vi.resetModules();
+    const restored = await store();
+    expect(await restored.playlists('a')).toEqual([snapshot]);
+    expect(await restored.playlists('b')).toEqual([]);
+    expect(restored.artwork('a', 'cover')).toBe(uri);
+    expect(restored.artwork('b', 'cover')).toBeUndefined();
+    await restored.clear('a');
+    expect(existsSync(uri)).toBe(false);
+    expect(await restored.playlists('a')).toEqual([]);
+  });
+  it('keeps the audio when artwork fails and never publishes files over quota', async () => {
+    const media = await store();
+    for (const length of [0, audio.length]) {
+      respond(audio, 200, length);
+      await media.download('a', song, 'high', 'https://server/audio', {
+        maxBytes: audio.length - 1,
+      });
+      expect(await media.list('a')).toEqual([]);
+      expect(media.transfers('a')).toEqual([]);
+    }
+    respond();
+    await media.download(
+      'a',
+      { ...song, coverArt: 'id' },
+      'high',
+      'https://server/audio',
+      { artwork: 'https://server/cover' },
+    );
+    expect(media.artwork('a', 'id')).toBeUndefined();
+    expect(await media.list('a')).toHaveLength(1);
+  });
+  it('restores manual quality without storing authentication or resuming automatic sources outside their caps', async () => {
+    const media = await store();
+    respond(audio, 500);
+    for (const id of ['manual', 'automatic'])
+      await media.download(
+        'a',
+        { ...song, id },
+        'data-saver',
+        'https://server/audio?token=secret',
+        { recoverable: id === 'manual' },
+      );
+    vi.resetModules();
+    const restarted = await store();
+    await restarted.ready();
+    expect(restarted.transfer('a', 'manual')?.resumeQuality).toBe('data-saver');
+    expect(restarted.transfer('a', 'automatic')?.resumeQuality).toBeUndefined();
+    expect(
+      JSON.stringify(state.db!.prepare('SELECT * FROM attempts').all()),
+    ).not.toContain('secret');
+  });
+});

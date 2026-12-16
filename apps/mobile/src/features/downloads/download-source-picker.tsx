@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
 import { Field } from '../../components/ui/input';
-import { useServices } from '../../app/session';
+import { useBrowse } from './offline-library';
 import { FlatList, View } from 'react-native';
 import { Check, Plus } from 'lucide-react-native';
 import { useAlbums, useArtists, usePlaylists } from '../library/queries';
@@ -26,7 +26,7 @@ export function DownloadSourcePicker({
 }: {
   kind: DownloadSource['kind'];
 }) {
-  const { library } = useServices();
+  const { browse, prefix, options } = useBrowse();
   const [filter, setFilter] = useState('');
   const form = useForm({
     defaultValues: { search: '' },
@@ -38,10 +38,11 @@ export function DownloadSourcePicker({
   }, [search]);
   const searchingAlbums = kind === 'album' && Boolean(filter);
   const albumSearch = useQuery({
-    queryKey: ['library', 'automatic-download-album-search', filter],
+    ...options,
+    queryKey: [...prefix, 'automatic-download-album-search', filter],
     enabled: searchingAlbums,
     queryFn: async ({ signal }) =>
-      (await library.search(filter, 0, signal)).album,
+      (await browse.search(filter, 0, signal)).album,
   });
   const albums = useAlbums(kind === 'album' && !searchingAlbums);
   const artists = useArtists(kind === 'artist');
