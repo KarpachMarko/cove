@@ -22,6 +22,19 @@ The SDK platform's current Google package identifier is `platforms;android-37.0`
 
 The ARM64 `:app:assembleDebug` build completed successfully (481 tasks). The generated debug APK passed signature verification and identifies as `app.cove.music`. Java, ADB, CMake, and NDK Clang executables were checked. ADB started normally; no Android phone was connected at the time of setup. This confirms build readiness, not on-device app behavior.
 
+## Build a release APK without a device
+
+From the repository root, run `pnpm install --frozen-lockfile` once, then run:
+
+```sh
+pnpm android:apk
+```
+
+The script generates the Android project if needed and builds an ARM64 APK at
+`apps/mobile/android/app/build/outputs/apk/release/app-release.apk`.
+It bundles JavaScript and requires no phone, emulator, or running Metro server.
+The default release configuration uses the debug signing key for local testing.
+
 ## Connect the phone
 
 1. Enable Developer options on the Android phone, then enable **USB debugging**.

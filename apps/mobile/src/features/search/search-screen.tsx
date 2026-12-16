@@ -98,7 +98,9 @@ export function SearchScreen() {
 
 export function CatalogSearch({
   recordingSearch,
+  providerQuery,
 }: {
+  providerQuery?: string;
   recordingSearch?: RecordingSearch;
 }) {
   const links = useMediaLinks();
@@ -108,12 +110,16 @@ export function CatalogSearch({
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
   const { library, providers, providerKey } = useServices();
   const playback = usePlaybackActions();
-  const initialQuery = recordingSearch?.source.title.trim().slice(0, 500) ?? '';
+  const initialQuery = (providerQuery ?? recordingSearch?.source.title ?? '')
+    .trim()
+    .slice(0, 500);
   const originalSong = recordingSearch?.source;
   const sourceId = originalSong?.id;
   const [query, setQuery] = useState(initialQuery);
   const [touchedRows, setTouchedRows] = useState<Row[]>();
-  const [scope, setScope] = useState<SearchScope>('all');
+  const [scope, setScope] = useState<SearchScope>(
+    providerQuery === undefined ? 'all' : 'providers',
+  );
   const form = useForm({
     defaultValues: { query: initialQuery },
     validators: { onSubmit: schema },

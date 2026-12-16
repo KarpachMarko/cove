@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import {
-  playbackCheckpointSchema,
+  readPlaybackCheckpoint,
   type PlaybackCheckpoint,
 } from '../features/playback/playback-checkpoint';
 
@@ -24,11 +24,7 @@ export const playbackStorage = {
     try {
       const { saved, pending } = await files(scope);
       if (cleared.has(scope)) return;
-      const available = saved.exists ? saved : pending;
-      if (!available.exists) return;
-      return playbackCheckpointSchema.safeParse(
-        JSON.parse(await available.text()),
-      ).data;
+      return readPlaybackCheckpoint(saved, pending);
     } catch {
       return undefined;
     }

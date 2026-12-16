@@ -6,6 +6,7 @@
   "scripts": {
     "start": "expo start --dev-client",
     "android": "expo run:android",
+    "android:apk": "(test -f android/gradlew || expo prebuild --platform android --no-install) && cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2 -Dorg.gradle.parallel=false",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "export": "expo export --platform all"

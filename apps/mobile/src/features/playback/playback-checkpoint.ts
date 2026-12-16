@@ -48,3 +48,27 @@ export const playbackCheckpointSchema = z
   );
 
 export type PlaybackCheckpoint = z.infer<typeof playbackCheckpointSchema>;
+
+type CheckpointFile = {
+  exists: boolean;
+  text: () => Promise<string>;
+};
+
+export async function readPlaybackCheckpoint(
+  saved: CheckpointFile,
+  pending: CheckpointFile,
+): Promise<PlaybackCheckpoint | undefined> {
+  // A completed move removes the temporary file. If it remains, the last
+  // write was interrupted and may already contain the newer, complete queue.
+  for (const file of [pending, saved]) {
+    try {
+      if (!file.exists) continue;
+      const parsed = playbackCheckpointSchema.safeParse(
+        JSON.parse(await file.text()),
+      );
+      if (parsed.success) return parsed.data;
+    } catch {
+      // A partial write must not hide the last committed checkpoint.
+    }
+  }
+}
