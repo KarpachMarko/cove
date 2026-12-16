@@ -21,7 +21,7 @@ import { CollectionScreen } from '../features/library/collection-screen';
 import { AlbumScreen } from '../features/library/album-screen';
 import { ArtistScreen } from '../features/library/artist-screen';
 import { PlaylistScreen } from '../features/playlists/playlist-screen';
-import { SearchScreen } from '../features/search/search-screen';
+import { CatalogSearch, SearchScreen } from '../features/search/search-screen';
 import { ReplaceSongScreen } from '../features/search/replace-song-screen';
 import {
   ProviderAlbumScreen,
@@ -160,6 +160,13 @@ export function Navigation() {
             {({ route }) => (
               <Footer>
                 <CollectionScreen {...route.params} />
+              </Footer>
+            )}
+          </Stack.Screen>
+          <Stack.Screen name="ProviderSearch">
+            {({ route }) => (
+              <Footer>
+                <CatalogSearch providerQuery={route.params.query} />
               </Footer>
             )}
           </Stack.Screen>

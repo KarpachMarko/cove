@@ -1,3 +1,4 @@
+import { ProviderSearchButton } from '../search/provider-search-button';
 import { useSongActions } from '../playback/song-actions';
 import { useCallback } from 'react';
 import type { Song } from '@cove/core';
@@ -94,6 +95,7 @@ export function AlbumScreen({ id }: { id: string }) {
               </View>
               <Text variant="caption">{album.song.length} songs</Text>
             </View>
+            <ProviderSearchButton query={`${album.artist} ${album.name}`} />
             <View className="flex-row gap-3 px-5 pb-5">
               <Button
                 className="flex-1"

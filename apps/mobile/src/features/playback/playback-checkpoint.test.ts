@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { playbackCheckpointSchema } from './playback-checkpoint';
+import { initialQueueWindow } from './queue-window';
+import {
+  readPlaybackCheckpoint,
+  playbackCheckpointSchema,
+} from './playback-checkpoint';
 
 const song = { id: 'song', title: 'Tides' };
 const checkpoint = {
@@ -69,5 +73,72 @@ describe('playback checkpoints', () => {
     expect(restored.songs[restored.index]?.providerPlayback?.track).toEqual(
       track,
     );
+  });
+});
+
+describe('restarting during a provider album', () => {
+  const file = (contents: string) => ({
+    exists: true,
+    text: async () => contents,
+  });
+  const providerSong = (id: number) => {
+    const target = `deezer:track:${id}`;
+    return {
+      id: target,
+      title: 'Tides',
+      providerPlayback: {
+        sessionId: `session-${id}`,
+        track: {
+          target,
+          provider: 'deezer',
+          title: 'Tides',
+          artist: 'Cove',
+          album: 'Blue',
+          albumTarget: 'deezer:album:42',
+          duration: 180,
+        },
+      },
+    };
+  };
+  const songs = [
+    ...Array.from({ length: 12 }, (_, i) => providerSong(i)),
+    song,
+    providerSong(0),
+    providerSong(13),
+  ];
+  const album = { ...checkpoint, providerKey: 'server', songs, index: 13 };
+
+  it('uses the completed pending queue over a shorter old save and loads the entire album into the player', async () => {
+    const restored = await readPlaybackCheckpoint(
+      file(JSON.stringify(checkpoint)),
+      file(JSON.stringify(album)),
+    );
+    expect(restored).toMatchObject(album);
+    const { start, end } = initialQueueWindow(
+      restored!.index,
+      restored!.songs.length,
+    );
+    const loaded = restored!.songs.slice(start, end);
+    expect(loaded.map((item) => item.id)).toEqual(songs.map((item) => item.id));
+    expect(restored!.index - start).toBe(13);
+    expect(loaded[13]?.providerPlayback?.track.albumTarget).toBe(
+      'deezer:album:42',
+    );
+  });
+
+  it.each(['{"songs":[', '{"songs":[]}'])(
+    'falls back to the full saved album when the pending file is incomplete (%s)',
+    async (pending) => {
+      expect(
+        await readPlaybackCheckpoint(
+          file(JSON.stringify(album)),
+          file(pending),
+        ),
+      ).toMatchObject(album);
+    },
+  );
+
+  it('still batches large queues around the selected track', () => {
+    expect(initialQueueWindow(2000, 5000)).toEqual({ start: 1992, end: 2004 });
   });
 });

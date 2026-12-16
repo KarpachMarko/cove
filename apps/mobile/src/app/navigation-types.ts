@@ -12,6 +12,7 @@ export type RootStackParams = {
   };
   Album: { id: string; title: string };
   Artist: { id?: string; title: string };
+  ProviderSearch: { query: string };
   ProviderAlbum: { album: ProviderAlbum };
   ProviderArtist: { artist: ProviderArtist };
   Playlist: { id: string; title: string };

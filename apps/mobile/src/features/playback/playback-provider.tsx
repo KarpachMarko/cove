@@ -28,6 +28,7 @@ import { createStreamPrefetch } from '../../platform/stream-prefetch';
 import { offlineStore } from '../../platform/offline-store';
 import { useServices, useSession } from '../../app/session';
 import { playbackStorage } from '../../platform/playback-storage';
+import { INITIAL_LOOKAHEAD, initialQueueWindow } from './queue-window';
 import { playbackScope } from './checkpoint-scope';
 import type { PlaybackCheckpoint } from './playback-checkpoint';
 import {
@@ -45,8 +46,6 @@ type ExtendQueue = (
   append: (songs: readonly Song[]) => void,
 ) => Promise<void>;
 type SeedQueue = (signal: AbortSignal) => Promise<readonly Song[]>;
-const INITIAL_LOOKAHEAD = 4;
-const HISTORY = 8;
 const APPEND_BATCH = 8;
 
 type PlaybackQueue = {
@@ -350,8 +349,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
     function loadAround(index: number, play: boolean) {
       stopRefill();
-      const start = Math.max(0, index - HISTORY);
-      const end = Math.min(index + INITIAL_LOOKAHEAD, nativeTarget());
+      const { start, end } = initialQueueWindow(index, nativeTarget());
       const tracks = entriesRef.current.slice(start, end);
       window.current = { start, end };
       setOffset(start);
