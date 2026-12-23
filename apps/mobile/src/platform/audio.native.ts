@@ -107,7 +107,9 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
         setAudioModeAsync({
           playsInSilentMode: true,
           shouldPlayInBackground: true,
-          interruptionMode: 'doNotMix',
+          // Transient focus lets the previous player resume when Cove pauses.
+          interruptionMode:
+            Platform.OS === 'android' ? 'doNotMixPersistent' : 'doNotMix',
         }),
       load(tracks, startIndex) {
         const playlist = createAudioPlaylist({
@@ -178,7 +180,18 @@ export function useAudioEngine(): { engine: AudioEngine; status: AudioStatus } {
         if (session.lockScreenActive)
           session.playlist.updateLockScreenMetadata(metadata);
         else {
-          session.playlist.setActiveForLockScreen(true, metadata);
+          session.playlist.setActiveForLockScreen(
+            true,
+            metadata,
+            Platform.OS === 'android'
+              ? {
+                  showPreviousTrack: true,
+                  showNextTrack: true,
+                  showSeekForward: false,
+                  showSeekBackward: false,
+                }
+              : undefined,
+          );
           session.lockScreenActive = true;
         }
       },

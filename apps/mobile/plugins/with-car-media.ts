@@ -12,6 +12,25 @@ const withCarMedia: ConfigPlugin = (config) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(
       config.modResults,
     );
+    Object.assign(app.$, { 'android:appCategory': 'audio' });
+    const activity = AndroidConfig.Manifest.getMainActivityOrThrow(
+      config.modResults,
+    );
+    const filters = (activity['intent-filter'] ??= []);
+    const music = 'android.intent.category.APP_MUSIC';
+    if (
+      !filters.some((filter) =>
+        filter.category?.some(
+          (category) => category.$['android:name'] === music,
+        ),
+      )
+    ) {
+      filters.push({
+        action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
+        category: [{ $: { 'android:name': music } }],
+      });
+    }
+
     const service = app.service?.find(
       (service) =>
         service.$['android:name'] ===
