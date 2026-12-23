@@ -17,7 +17,9 @@ The first two commands generate the native project locally. Run on a connected d
 
 For the installed Linux toolchain, USB pairing, and physical-device commands, see [Android device development](docs/android-development.md).
 
-In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, `requests:create` for library requests, and `requests:read` for acquisition status. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Cove obtains both the OpenSubsonic and web API credentials at sign-in, saves them in device secure storage, and discards the password. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, `requests:create` for library requests, and `requests:read` for acquisition status. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+
+Cove uses the Navidrome web API to preserve hidden playlist entries when files are missing. If you signed in before this update or your web session has expired, sign in again before editing those playlists. Disconnecting clears local downloads and saved credentials.
 
 **Replace song** uses ZenSync’s audio replacement job. Open a library song’s action drawer, play a candidate from your library or a provider, then tap **Replace**. The latest candidate you played is selected. This requires an updated ZenSync server connected to the same Navidrome library and a ZenSync administrator API key with `song-replacement:write`.
 

@@ -1,4 +1,3 @@
-import { md5 } from 'js-md5';
 import { z } from 'zod';
 import {
   albumSchema,
@@ -68,19 +67,37 @@ const PLAYBACK_PAGE_SIZE = 500;
 export type PlaybackState = 'starting' | 'playing' | 'paused' | 'stopped';
 const ok = z.object({ status: z.literal('ok') });
 
-export function createNavidromeAuth(
-  url: string,
+export async function loginNavidrome(
+  address: string,
   username: string,
   password: string,
-  salt: string,
-): Session['navidrome'] {
-  // MD5 is required by Subsonic's token protocol; this is not password storage.
-  return {
-    url: serverUrl(url),
-    username: username.trim(),
-    token: md5(password + salt),
-    salt,
+  fetcher: Fetch = fetch,
+): Promise<Session['navidrome']> {
+  const url = serverUrl(address);
+  const credentials = await jsonRequest(
+    fetcher,
+    `${url}/auth/login`,
+    z.object({
+      username: z.string().min(1),
+      token: z.string().min(1),
+      subsonicToken: z.string().min(1),
+      subsonicSalt: z.string().min(1),
+    }),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: username.trim(), password }),
+    },
+  );
+  const connection = {
+    url,
+    username: credentials.username,
+    token: credentials.subsonicToken,
+    salt: credentials.subsonicSalt,
+    playlistToken: credentials.token,
   };
+  await new NavidromeClient(connection, fetcher).ping();
+  return connection;
 }
 
 export class NavidromeClient {
@@ -269,7 +286,15 @@ export class NavidromeClient {
     const result = await this.request(
       'getPlaylists',
       z.object({
-        playlists: z.object({ playlist: z.array(playlistSchema).nullish() }),
+        playlists: z.object({
+          playlist: z
+            .array(
+              playlistSchema.extend({
+                songCount: z.number().int().nonnegative(),
+              }),
+            )
+            .nullish(),
+        }),
       }),
       undefined,
       signal,
@@ -286,8 +311,100 @@ export class NavidromeClient {
       )
     ).playlist;
   }
-  async savePlaylistOrder(id: string, songIds: readonly string[]) {
-    // createPlaylist with playlistId REPLACES its entries, retaining metadata and duplicate occurrences.
+  private async playlistForWrite(id: string) {
+    // Navidrome recalculates getPlaylist.songCount after hiding missing files.
+    // Only getPlaylists reports the stored count.
+    const [detail, summaries] = await Promise.all([
+      this.playlist(id),
+      this.playlists(),
+    ]);
+    const total = summaries.find((item) => item.id === id)?.songCount;
+    const visible = detail.entry.map((song) => song.id);
+    const incomplete = new ServiceError(
+      'Could not verify every playlist entry. No changes were saved.',
+    );
+    if (
+      total === undefined ||
+      total < visible.length ||
+      detail.songCount > total
+    )
+      throw incomplete;
+    if (total === visible.length)
+      return visible.map((mediaFileId) => ({ mediaFileId, missing: false }));
+
+    const access = new ServiceError(
+      'Sign in to Navidrome again to edit playlists with hidden tracks. No changes were saved.',
+    );
+    const token = this.connection.playlistToken;
+    if (!token) throw access;
+    const tracks = await jsonRequest(
+      this.fetcher,
+      `${this.connection.url}/api/playlist/${encodeURIComponent(id)}/tracks?_sort=id&_order=ASC&_start=0&_end=${total}`,
+      z.array(
+        z.object({ mediaFileId: z.string().min(1), missing: z.boolean() }),
+      ),
+      {
+        headers: {
+          Accept: 'application/json',
+          'X-ND-Authorization': `Bearer ${token}`,
+        },
+      },
+    ).catch((error: unknown) => {
+      if (
+        error instanceof ServiceError &&
+        (error.status === 401 || error.status === 403)
+      )
+        throw access;
+      throw error;
+    });
+    const available = tracks.filter((track) => !track.missing);
+    if (
+      tracks.length !== total ||
+      available.length !== visible.length ||
+      available.some((track, index) => track.mediaFileId !== visible[index])
+    )
+      throw incomplete;
+    return tracks;
+  }
+
+  async savePlaylistOrder(
+    id: string,
+    original: readonly string[],
+    order: readonly number[],
+  ) {
+    const tracks = await this.playlistForWrite(id);
+    const visible = tracks.filter((track) => !track.missing);
+    if (
+      visible.length !== original.length ||
+      visible.some((track, i) => track.mediaFileId !== original[i])
+    )
+      throw new ServiceError(
+        'The playlist changed on the server. Reload it before saving.',
+      );
+    const retained = new Set(order);
+    if (
+      retained.size !== order.length ||
+      order.some((i) => !Number.isInteger(i) || i < 0 || i >= original.length)
+    )
+      throw new ServiceError('Invalid playlist order.');
+    // Fill retained visible slots in draft order. Hidden occurrences stay in place.
+    let slot = 0;
+    let next = 0;
+    const ids: string[] = [];
+    for (const track of tracks) {
+      if (track.missing) ids.push(track.mediaFileId);
+      else {
+        if (retained.has(slot)) {
+          ids.push(original[order[next]!]!);
+          next++;
+        }
+        slot++;
+      }
+    }
+    await this.replacePlaylist(id, ids);
+  }
+
+  private async replacePlaylist(id: string, songIds: readonly string[]) {
     const params = new URLSearchParams({ playlistId: id });
     songIds.forEach((songId) => params.append('songId', songId));
     await this.request(
@@ -312,10 +429,10 @@ export class NavidromeClient {
   ) {
     if (!songIds.length) return;
     if (position === 'top') {
-      const { entry } = await this.playlist(id);
-      await this.savePlaylistOrder(id, [
+      const tracks = await this.playlistForWrite(id);
+      await this.replacePlaylist(id, [
         ...songIds,
-        ...entry.map((song) => song.id),
+        ...tracks.map((track) => track.mediaFileId),
       ]);
       return;
     }

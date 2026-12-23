@@ -38,7 +38,7 @@ A future Windows/macOS React Native app, Linux shell, or web app can consume the
 ## Connections and account boundaries
 
 - Server addresses must be HTTPS and may include a reverse-proxy subpath. URL credentials, queries, and fragments are rejected.
-- Navidrome uses the OpenSubsonic `MD5(password + random salt)` token protocol. The password is discarded after connection; the token and salt remain sensitive credentials.
+- Cove sends the username and password to Navidrome’s HTTPS `/auth/login` endpoint. The response provides the web session token, OpenSubsonic token and salt. Cove verifies OpenSubsonic access with `ping` before storing the credentials and discards the password.
 - Session credentials use Expo SecureStore (iOS Keychain / Android Keystore-backed encrypted storage), never plain preferences or an environment variable bundled into the app.
 - ZenSync is optional and uses its bearer API key. Discovery uses `search:read`, playback uses `stream:read`, and acquisition uses `requests:create` and `requests:read`.
 - ZenSync can be edited in Connections without replacing Navidrome credentials. Leaving its replacement-key field empty keeps the saved key. Each saved provider connection gets a non-secret ID used in provider query and acquisition keys, so old results/receipts cannot appear under a changed URL or credential.
@@ -48,7 +48,7 @@ A future Windows/macOS React Native app, Linux shell, or web app can consume the
 
 ## Service contracts
 
-The Navidrome integration uses its supported OpenSubsonic API rather than private web endpoints:
+Cove uses OpenSubsonic for library reads and playlist writes. Recovering hidden playlist entries also requires Navidrome web API access.
 
 | Operation              | Endpoint                                                        |
 | ---------------------- | --------------------------------------------------------------- |
@@ -61,7 +61,11 @@ The Navidrome integration uses its supported OpenSubsonic API rather than privat
 | Persist playlist order | `createPlaylist` with `playlistId` and repeated `songId` fields |
 | Artwork / playback     | `getCoverArt`, `stream`                                         |
 
-`createPlaylist` is the protocol's existing-playlist replacement operation, not creation of a replacement playlist. It retains the playlist ID and metadata and preserves repeated song IDs. Cove only enables editing on playlists owned by the current user and not marked readonly. Saves are explicit, block further order edits while in flight, retain drafts on failure, and protect unsaved changes on navigation. The API does not provide an order revision precondition: simultaneous edits from another client remain last-write-wins, and need a service contract if conflict detection becomes required.
+Navidrome can exclude missing files from both the entries and count returned by `getPlaylist`. Before replacing an existing playlist with `createPlaylist`, Cove checks the stored count from `getPlaylists`. If entries are hidden, Cove reads the full order from `/api/playlist/{id}/tracks` and verifies the count and visible sequence. Hidden occurrences retain their slots during reordering. Deletions remove only the selected visible occurrences. Adding at the top prepends to the complete list. Adding at the bottom uses `updatePlaylist` to append directly.
+
+The native playlist read uses the web session token from sign-in. If authorization expires or the full order cannot be verified, Cove stops before replacing the playlist.
+
+Cove only enables editing on playlists owned by the current user and not marked readonly. Saves are explicit, block further order edits while in flight, retain drafts on failure, and protect unsaved changes on navigation. The API does not provide an order revision precondition: simultaneous edits from another client remain last-write-wins, and need a service contract if conflict detection becomes required.
 
 Song and album browsing is paginated. Album and playlist play use their complete detail response. All Songs starts from loaded browse pages and fetches subsequent pages during playback. A cold library shuffle starts with a small `getRandomSongs` batch and shuffles the remainder as it loads. The authenticated query cache can reuse a recent complete library snapshot. The artist index and playlist list are unpaginated.
 

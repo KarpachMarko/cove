@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { md5 } from 'js-md5';
-import { createNavidromeAuth, NavidromeClient, PAGE_SIZE } from './navidrome';
+import { loginNavidrome, NavidromeClient, PAGE_SIZE } from './navidrome';
 import type { Fetch } from './http';
-const connection = createNavidromeAuth(
-  'https://music.example.com/subpath/',
-  ' listener ',
-  'test-password',
-  'random-salt',
-);
+const connection = {
+  url: 'https://music.example.com/subpath',
+  username: 'listener',
+  token: 'subsonic-token',
+  salt: 'random-salt',
+  playlistToken: 'web-token',
+};
 function response(payload: Record<string, unknown>) {
   return new Response(
     JSON.stringify({ 'subsonic-response': { status: 'ok', ...payload } }),
@@ -57,14 +57,54 @@ describe('Navidrome OpenSubsonic client', () => {
     expect(url.pathname).toContain('/getLyrics.view');
     expect(url.searchParams.get('artist')).toBe('Artist');
   });
-  it('creates protocol tokens without retaining the password', () => {
-    expect(connection).toEqual({
-      url: 'https://music.example.com/subpath',
-      username: 'listener',
-      salt: 'random-salt',
-      token: md5('test-passwordrandom-salt'),
-    });
-    expect(JSON.stringify(connection)).not.toContain('test-password');
+  it('gets both tokens from one sign-in and checks Subsonic without sending the web token', async () => {
+    const { fetcher } = client({});
+    fetcher.mockResolvedValueOnce(
+      Response.json({
+        username: connection.username,
+        token: connection.playlistToken,
+        subsonicToken: connection.token,
+        subsonicSalt: connection.salt,
+      }),
+    );
+    const saved = await loginNavidrome(
+      connection.url + '/',
+      ' listener ',
+      'test-password',
+      fetcher,
+    );
+    expect(saved).toEqual(connection);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0]).toMatchObject([
+      connection.url + '/auth/login',
+      {
+        method: 'POST',
+        redirect: 'error',
+        body: JSON.stringify({
+          username: 'listener',
+          password: 'test-password',
+        }),
+      },
+    ]);
+    const ping = new URL(String(fetcher.mock.calls[1]?.[0]));
+    expect(ping.searchParams.get('t')).toBe(connection.token);
+    expect(ping.searchParams.get('s')).toBe(connection.salt);
+    expect(JSON.stringify(fetcher.mock.calls[1])).not.toContain(
+      connection.playlistToken,
+    );
+  });
+  it('rejects login before saving an incomplete session', async () => {
+    const fetcher = vi.fn<Fetch>().mockResolvedValue(
+      Response.json({
+        username: 'listener',
+        subsonicToken: 'token',
+        subsonicSalt: 'salt',
+      }),
+    );
+    await expect(
+      loginNavidrome(connection.url, 'listener', 'test-password', fetcher),
+    ).rejects.toThrow('compatibility');
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it('pings the configured subpath with token authentication', async () => {
     const { api, fetcher } = client({});
@@ -200,17 +240,98 @@ describe('Navidrome OpenSubsonic client', () => {
     expect(song[1]?.albumId).toBe('release');
     expect(song[1]?.artistId).toBeUndefined();
   });
-  it('saves the exact playlist order with POST and repeated songId fields', async () => {
-    const { api, fetcher } = client({});
-    await api.savePlaylistOrder('mix', ['b', 'a', 'b']);
-    const [url, init] = fetcher.mock.calls[0]!;
+  function playlistClient(ids: string[], full?: string[], token = 'web-token') {
+    const { fetcher } = client({});
+    const playlist = {
+      id: 'mix',
+      name: 'Mix',
+      songCount: ids.length,
+      entry: ids.map((id) => ({ id, title: id })),
+    };
+    fetcher.mockResolvedValueOnce(response({ playlist })).mockResolvedValueOnce(
+      response({
+        playlists: {
+          playlist: [{ ...playlist, songCount: full?.length ?? ids.length }],
+        },
+      }),
+    );
+    if (full)
+      fetcher.mockResolvedValueOnce(
+        Response.json(
+          full.map((mediaFileId) => ({
+            mediaFileId,
+            missing: mediaFileId === 'gone',
+          })),
+        ),
+      );
+    const api = new NavidromeClient(
+      { ...connection, playlistToken: token },
+      fetcher,
+    );
+    return { api, fetcher };
+  }
+  function writtenIds(fetcher: ReturnType<typeof vi.fn<Fetch>>) {
+    const [url, init] = fetcher.mock.calls.at(-1)!;
     expect(String(url)).toBe(
       'https://music.example.com/subpath/rest/createPlaylist.view',
     );
     expect(init?.method).toBe('POST');
     const body = new URLSearchParams(String(init?.body));
     expect(body.get('playlistId')).toBe('mix');
-    expect(body.getAll('songId')).toEqual(['b', 'a', 'b']);
+    return body.getAll('songId');
+  }
+  it('saves duplicate occurrences in draft order without web access for complete playlists', async () => {
+    const ids = ['a', 'b', 'b'];
+    const { api, fetcher } = playlistClient(ids);
+    await api.savePlaylistOrder('mix', ids, [1, 0, 2]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(writtenIds(fetcher)).toEqual(['b', 'a', 'b']);
+  });
+  it.each([
+    { order: [2, 0, 1], expected: ['gone', 'b', 'gone', 'a', 'a', 'gone'] },
+    { order: [1, 2], expected: ['gone', 'gone', 'a', 'b', 'gone'] },
+    { order: [], expected: ['gone', 'gone', 'gone'] },
+  ])(
+    'preserves every hidden occurrence when saving $order',
+    async ({ order, expected }) => {
+      const ids = ['a', 'a', 'b'];
+      const { api, fetcher } = playlistClient(ids, [
+        'gone',
+        'a',
+        'gone',
+        'a',
+        'b',
+        'gone',
+      ]);
+      await api.savePlaylistOrder('mix', ids, order);
+      const [url, init] = fetcher.mock.calls[2]!;
+      expect(new URL(String(url)).pathname).toBe(
+        '/subpath/api/playlist/mix/tracks',
+      );
+      expect(init?.headers).toMatchObject({
+        'X-ND-Authorization': 'Bearer web-token',
+      });
+      expect(writtenIds(fetcher)).toEqual(expected);
+    },
+  );
+  it('never replaces an incomplete playlist without authorization', async () => {
+    const { api, fetcher } = playlistClient(['a'], ['gone', 'a'], '');
+    await expect(api.savePlaylistOrder('mix', ['a'], [])).rejects.toThrow(
+      'Sign in',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it('rejects inconsistent native tracks and stale drafts before writing', async () => {
+    const mismatch = playlistClient(['a'], ['gone', 'b']);
+    await expect(
+      mismatch.api.addPlaylistSong('mix', 'new', 'top'),
+    ).rejects.toThrow('verify');
+    expect(mismatch.fetcher).toHaveBeenCalledTimes(3);
+    const stale = playlistClient(['b']);
+    await expect(stale.api.savePlaylistOrder('mix', ['a'], [])).rejects.toThrow(
+      'changed',
+    );
+    expect(stale.fetcher).toHaveBeenCalledTimes(2);
   });
   it('preserves song, album and artist search results', async () => {
     const { api, fetcher } = client({
@@ -227,22 +348,12 @@ describe('Navidrome OpenSubsonic client', () => {
     expect(calledUrl(fetcher).searchParams.get('query')).toBe('tides & blue');
   });
   it('prepends a song while preserving the original order and duplicates', async () => {
-    const a = { id: 'a', title: 'Tides' };
-    const b = { id: 'b', title: 'Still' };
-    const { api, fetcher } = client({});
-    fetcher.mockResolvedValueOnce(
-      response({ playlist: { id: 'mix', name: 'Mix', entry: [a, b, a] } }),
+    const { api, fetcher } = playlistClient(
+      ['a', 'b', 'a'],
+      ['gone', 'a', 'b', 'a'],
     );
     await api.addPlaylistSong('mix', 'new', 'top');
-    expect(calledUrl(fetcher).pathname).toContain('/getPlaylist.view');
-    const [url, init] = fetcher.mock.calls[1]!;
-    expect(String(url)).toContain('/createPlaylist.view');
-    expect(new URLSearchParams(String(init?.body)).getAll('songId')).toEqual([
-      'new',
-      'a',
-      'b',
-      'a',
-    ]);
+    expect(writtenIds(fetcher)).toEqual(['new', 'gone', 'a', 'b', 'a']);
   });
   it('appends a song without replacing the existing entries', async () => {
     const { api, fetcher } = client({});

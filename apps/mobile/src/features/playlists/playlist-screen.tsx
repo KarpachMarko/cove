@@ -101,25 +101,17 @@ function PlaylistEditor({
       playlist.entry.map((song, index) => ({
         song,
         key: `${song.id}:${index}`,
+        index,
       })),
     [playlist.entry],
   );
   const save = useMutation({
     scope: { id: 'library-playlist-write' },
     mutationFn: async (entries: typeof initial) => {
-      if (entries.length < playlist.entry.length) {
-        const { entry } = await library.playlist(playlist.id);
-        if (
-          entry.length !== playlist.entry.length ||
-          entry.some((song, index) => song.id !== playlist.entry[index]?.id)
-        )
-          throw new Error(
-            'The playlist changed on the server. Discard these changes and reload it before removing a song.',
-          );
-      }
       await library.savePlaylistOrder(
         playlist.id,
-        entries.map((entry) => entry.song.id),
+        playlist.entry.map((song) => song.id),
+        entries.map((entry) => entry.index),
       );
       await savePlaylistSnapshot(session!.accountId!, {
         ...playlist,
@@ -139,6 +131,7 @@ function PlaylistEditor({
         entries: z.array(
           z.object({
             key: z.string(),
+            index: z.number().int().nonnegative(),
             song: songSchema.extend({
               artist: z.string(),
               album: z.string(),
@@ -151,7 +144,9 @@ function PlaylistEditor({
     onSubmit: async ({ value }) => {
       try {
         await save.mutateAsync(value.entries);
-        form.reset({ entries: value.entries });
+        form.reset({
+          entries: value.entries.map((entry, index) => ({ ...entry, index })),
+        });
         setEditing(false);
       } catch {
         /* Retain the draft and expose the retry below. */

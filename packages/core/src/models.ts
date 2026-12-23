@@ -101,6 +101,7 @@ export const sessionSchema = z.object({
     username: z.string(),
     token: z.string(),
     salt: z.string(),
+    playlistToken: z.string().min(1).optional(),
   }),
   zensync: z
     .object({

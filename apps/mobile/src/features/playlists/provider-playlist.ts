@@ -130,20 +130,12 @@ export async function resolveRecording({
 // A previous POST may have succeeded even when its response was lost.
 // Run this read and write together inside the shared playlist mutation scope.
 export async function ensurePlaylistSong(
-  library: Pick<
-    NavidromeClient,
-    'playlist' | 'savePlaylistOrder' | 'addPlaylistSong'
-  >,
+  library: Pick<NavidromeClient, 'playlist' | 'addPlaylistSong'>,
   playlistId: string,
   songId: string,
   position: PlaylistPosition,
 ) {
   const { entry } = await library.playlist(playlistId);
   if (entry.some((song) => song.id === songId)) return;
-  if (position === 'top')
-    return library.savePlaylistOrder(playlistId, [
-      songId,
-      ...entry.map((song) => song.id),
-    ]);
   return library.addPlaylistSong(playlistId, songId, position);
 }
