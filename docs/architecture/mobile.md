@@ -43,7 +43,8 @@ A future Windows/macOS React Native app, Linux shell, or web app can consume the
 - ZenSync is optional and uses its bearer API key. Discovery uses `search:read`, playback uses `stream:read`, and acquisition uses `requests:create` and `requests:read`.
 - ZenSync can be edited in Connections without replacing Navidrome credentials. Leaving its replacement-key field empty keeps the saved key. Each saved provider connection gets a non-secret ID used in provider query and acquisition keys, so old results/receipts cannot appear under a changed URL or credential.
 - Connection setup validates Navidrome with `ping`. ZenSync access is checked by each provider query and reports its own error; a failed provider does not prevent library playback.
-- Every authenticated mount gets its own QueryClient. Disconnect clears the stored session, disposes audio, cancels reads, and discards the account cache. Late mutations can only update their discarded cache.
+- Every authenticated mount gets its own QueryClient. Signing out clears the stored session, disposes audio, cancels reads, and discards the account cache. Late mutations can only update their discarded cache.
+- Before sign-out, SecureStore keeps the local offline UUID under a key derived from the normalized server URL and username. Signing in again reopens that UUID even after tokens change. Confirming Delete offline data clears that account’s files, SQLite records and automatic download rules, then starts a fresh local UUID and query cache with the current credentials.
 - Requests time out after 20 seconds and forward cancellation. HTTP, schema, and transport failures are sanitized rather than exposing credential-bearing URLs or raw response bodies. Authentication failures do not automatically retry.
 
 ## Service contracts
@@ -89,7 +90,7 @@ Queue entries have unique occurrence keys independent of song IDs. Play next ins
 
 Cove starts the native playlist with a short range around the selected track and adds upcoming tracks in batches. The Android Expo Audio patch submits the initial sources as one Media3 timeline update. The native player advances through tracks it already has while JS fills the queue and updates lock-screen metadata. Navidrome tracks report playback transitions through the supported server endpoint. Inside the app, Previous can load earlier tracks outside the native history. Native seek uses seconds and enables when a duration is loaded. See [playback device validation](../../tasks/playback-device-validation.md) for performance and background checks.
 
-Cove saves the queue, selected occurrence, and playback position on the device. It updates the saved position periodically and when the app leaves the foreground. Relaunch restores the queue paused. Disconnecting clears the saved queue for that connection.
+Cove saves the queue, selected occurrence, and playback position on the device. It updates the saved position periodically and when the app leaves the foreground. Relaunch restores the queue paused. Signing out clears the saved queue for that connection.
 
 ## References
 
