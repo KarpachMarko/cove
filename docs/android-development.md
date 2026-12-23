@@ -106,3 +106,39 @@ Now Playing queue to a built-in list of app packages. Samsung Music is on the
 list. In the device test, Android's media session reported 12 Cove queue items
 and the Bluetooth service reported a single current item. Android Auto
 connects to Cove's media browser separately from this Bluetooth restriction.
+
+## Compare phone playback on a Galaxy Watch
+
+Use the watch's Media Controller in phone mode. Pause YouTube, start a track
+in Cove and check which app the watch shows. Repeat with the same track in
+Wavio. Keep the phone's audio output and watch connection unchanged.
+
+To trace direct controller connections, enable logging before starting Cove
+and leave the second command running during the test.
+
+```sh
+adb shell setprop log.tag.CoveMedia DEBUG
+adb logcat -T 1 -s CoveMedia:D
+```
+
+In a second terminal, check Android's session order and playback state while
+each player is playing. The filter excludes track titles and stream URLs.
+
+```sh
+adb shell dumpsys media_session | grep -E 'Media button session|package=|active=|state=PlaybackState' | cut -d, -f1
+```
+
+A connected controller with `trusted=false` outside Cove and the verified car
+clients should be able to play, pause, seek, skip and read the loaded timeline.
+Browse **Library**, **Playlists** and **Queue**. Check that **Next page** reaches
+tracks beyond the loaded timeline and queue subscriptions receive updates.
+Verify the controller cannot replace the current item, edit the queue or
+change saved songs and playlists.
+A watch can also use a phone service that observes Android sessions without
+connecting directly to Cove, so an empty log alone is inconclusive.
+
+Stop logcat with Ctrl+C and disable the trace after testing.
+
+```sh
+adb shell setprop log.tag.CoveMedia INFO
+```
