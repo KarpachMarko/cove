@@ -113,7 +113,7 @@ After Android prebuild, run the playback control tests locally without a phone.
 
 ```sh
 cd apps/mobile/android
-./gradlew :expo-audio:testDebugUnitTest --tests '*WatchControlsTest*' --max-workers=2
+./gradlew :expo-audio:testDebugUnitTest --tests '*Watch*Test' --max-workers=2
 ```
 
 Use the watch's Media Controller in phone mode. Pause YouTube, start a track
@@ -122,8 +122,9 @@ Wavio. Keep the phone's audio output and watch connection unchanged.
 
 With Cove selected, lock the phone and check these controls from the watch.
 
-- Tap pause, wait a few seconds, then tap play. Check that the clock stops
-  and resumes from the same position. Repeat after changing tracks.
+- Tap Play and check that the watch switches to Pause as playback starts.
+  Tap Pause and check that Play returns and the clock stops. Resume from
+  the same position, then repeat after changing tracks.
 - While paused, select a nonadjacent track in Now Playing. Playback should
   start on that entry. Select another track during playback, then check
   previous and next against the original queue order.

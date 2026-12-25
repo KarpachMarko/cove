@@ -1794,10 +1794,23 @@ index 0000000000000000000000000000000000000000..9fa1251f61ff78ae35cfd3f2c19d5b7c
 +  }
 +}
 diff --git a/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt b/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
-index 18203a364d17dcf3de95d22a20175308e3363889..a9488a15ac5bf92acd49b93c826f5350c4a481bc 100644
+index 18203a364d17dcf3de95d22a20175308e3363889..d68695dc270cc1de110744d8c3c84690e11a10dc 100644
 --- a/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
 +++ b/android/src/main/java/expo/modules/audio/service/MetadataInjectingPlayer.kt
-@@ -27,6 +27,18 @@ internal class MetadataInjectingPlayer(
+@@ -5,8 +5,12 @@ import android.os.Looper
+ import androidx.core.net.toUri
+ import androidx.media3.common.FlagSet
+ import androidx.media3.common.ForwardingPlayer
++import androidx.media3.common.MediaItem
+ import androidx.media3.common.MediaMetadata
++import androidx.media3.common.PlaybackException
++import androidx.media3.common.PlaybackParameters
+ import androidx.media3.common.Player
++import androidx.media3.common.Timeline
+ import androidx.media3.common.util.UnstableApi
+ import expo.modules.audio.Metadata
+ import java.util.IdentityHashMap
+@@ -27,6 +31,18 @@ internal class MetadataInjectingPlayer(
        listeners.getOrPut(listener) { MetadataForwardingListener(listener) }
      }
      super.addListener(forwardingListener)
@@ -1816,7 +1829,7 @@ index 18203a364d17dcf3de95d22a20175308e3363889..a9488a15ac5bf92acd49b93c826f5350
    }
 
    override fun removeListener(listener: Player.Listener) {
-@@ -37,13 +49,15 @@ internal class MetadataInjectingPlayer(
+@@ -37,13 +53,15 @@ internal class MetadataInjectingPlayer(
    }
 
    override fun getMediaMetadata(): MediaMetadata {
@@ -1839,7 +1852,50 @@ index 18203a364d17dcf3de95d22a20175308e3363889..a9488a15ac5bf92acd49b93c826f5350
        .setArtworkData(null, null)
        .build()
    }
-@@ -88,6 +102,9 @@ internal class MetadataInjectingPlayer(
+@@ -81,13 +99,51 @@ internal class MetadataInjectingPlayer(
+
+   private inner class MetadataForwardingListener(
+     private val listener: Player.Listener
+-  ) : Player.Listener by listener {
++  ) : Player.Listener {
++    // Kotlin delegation inherits Player.Listener's Java default no-ops.
++    // MediaSession consumes individual callbacks before the onEvents batch.
++    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) =
++      listener.onPlayWhenReadyChanged(playWhenReady, reason)
++
++    override fun onPlaybackStateChanged(playbackState: Int) =
++      listener.onPlaybackStateChanged(playbackState)
++
++    override fun onIsPlayingChanged(isPlaying: Boolean) = listener.onIsPlayingChanged(isPlaying)
++
++    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) =
++      listener.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
++
++    override fun onPlayerError(error: PlaybackException) = listener.onPlayerError(error)
++
++    override fun onIsLoadingChanged(isLoading: Boolean) = listener.onIsLoadingChanged(isLoading)
++
++    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) =
++      listener.onPlaybackParametersChanged(playbackParameters)
++
++    override fun onAvailableCommandsChanged(availableCommands: Player.Commands) =
++      listener.onAvailableCommandsChanged(availableCommands)
++
++    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) =
++      listener.onMediaItemTransition(mediaItem, reason)
++
++    override fun onTimelineChanged(timeline: Timeline, reason: Int) =
++      listener.onTimelineChanged(timeline, reason)
++
++    override fun onPositionDiscontinuity(
++      oldPosition: Player.PositionInfo,
++      newPosition: Player.PositionInfo,
++      reason: Int
++    ) = listener.onPositionDiscontinuity(oldPosition, newPosition, reason)
++
+     override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+       listener.onMediaMetadataChanged(this@MetadataInjectingPlayer.mediaMetadata)
+     }
 
      override fun onEvents(player: Player, events: Player.Events) {
        listener.onEvents(this@MetadataInjectingPlayer, events)
@@ -2417,5 +2473,78 @@ index 0000000000000000000000000000000000000000..547626d36836423336553e862048844a
 +    } finally {
 +      CarMediaBridge.detach(this)
 +    }
++  }
++}
+diff --git a/android/src/test/java/expo/modules/audio/service/WatchPlaybackStateTest.kt b/android/src/test/java/expo/modules/audio/service/WatchPlaybackStateTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..e706fba67b17c2b7915db9ad6476f41ddcd52444
+--- /dev/null
++++ b/android/src/test/java/expo/modules/audio/service/WatchPlaybackStateTest.kt
+@@ -0,0 +1,67 @@
++package expo.modules.audio.service
++
++import android.os.Looper
++import androidx.media3.common.MediaItem
++import androidx.media3.common.Player
++import androidx.media3.common.SimpleBasePlayer
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.common.util.Util
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@UnstableApi
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], manifest = Config.NONE)
++class WatchPlaybackStateTest {
++  private class Source : SimpleBasePlayer(Looper.getMainLooper()) {
++    private var snapshot = State.Builder()
++      .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
++      .setPlaylist(listOf(MediaItemData.Builder("track").setMediaItem(MediaItem.fromUri("file:///track")).build()))
++      .setPlaybackState(Player.STATE_READY)
++      .build()
++
++    override fun getState() = snapshot
++
++    fun update(playWhenReady: Boolean, state: Int) {
++      snapshot = snapshot.buildUpon()
++        .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
++        .setPlaybackState(state)
++        .build()
++      invalidateState()
++    }
++  }
++
++  @Test fun sessionReceivesPlayBufferingAndPauseThroughMetadataWrapper() {
++    val source = Source()
++    val player = CarSelectionPlayer(MetadataInjectingPlayer(source)) {}
++    val buttons = mutableListOf<String>()
++    val states = mutableListOf<Int>()
++    val playing = mutableListOf<Boolean>()
++    val listener = object : Player.Listener {
++      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
++        buttons.add(if (Util.shouldShowPlayButton(player)) "Play" else "Pause")
++      }
++
++      override fun onPlaybackStateChanged(playbackState: Int) {
++        states.add(playbackState)
++      }
++
++      override fun onIsPlayingChanged(isPlaying: Boolean) {
++        playing.add(isPlaying)
++      }
++    }
++    player.addListener(listener)
++    source.update(true, Player.STATE_BUFFERING)
++    source.update(true, Player.STATE_READY)
++    source.update(false, Player.STATE_READY)
++    player.removeListener(listener)
++    source.update(true, Player.STATE_READY)
++
++    assertEquals(listOf("Pause", "Play"), buttons)
++    assertEquals(listOf(Player.STATE_BUFFERING, Player.STATE_READY), states)
++    assertEquals(listOf(true, false), playing)
 +  }
 +}
