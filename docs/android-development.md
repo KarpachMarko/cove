@@ -109,9 +109,26 @@ connects to Cove's media browser separately from this Bluetooth restriction.
 
 ## Compare phone playback on a Galaxy Watch
 
+After Android prebuild, run the playback control tests locally without a phone.
+
+```sh
+cd apps/mobile/android
+./gradlew :expo-audio:testDebugUnitTest --tests '*WatchControlsTest*' --max-workers=2
+```
+
 Use the watch's Media Controller in phone mode. Pause YouTube, start a track
 in Cove and check which app the watch shows. Repeat with the same track in
 Wavio. Keep the phone's audio output and watch connection unchanged.
+
+With Cove selected, lock the phone and check these controls from the watch.
+
+- Tap pause, wait a few seconds, then tap play. Check that the clock stops
+  and resumes from the same position. Repeat after changing tracks.
+- While paused, select a nonadjacent track in Now Playing. Playback should
+  start on that entry. Select another track during playback, then check
+  previous and next against the original queue order.
+- Include a song twice and select the second occurrence. The following
+  track should be the one after that occurrence.
 
 To trace direct controller connections, enable logging before starting Cove
 and leave the second command running during the test.
@@ -129,11 +146,13 @@ adb shell dumpsys media_session | grep -E 'Media button session|package=|active=
 ```
 
 A connected controller with `trusted=false` outside Cove and the verified car
-clients should be able to play, pause, seek, skip and read the loaded timeline.
+clients should be able to play, pause, seek, skip and select a queue entry by
+index or by its published media ID, even before browsing the Queue folder.
 Browse **Library**, **Playlists** and **Queue**. Check that **Next page** reaches
 tracks beyond the loaded timeline and queue subscriptions receive updates.
-Verify the controller cannot replace the current item, edit the queue or
-change saved songs and playlists.
+Verify that unknown IDs, arbitrary stream URLs and attempts to replace the
+queue are rejected. Starting a new collection from Library or Playlists
+remains limited to Cove, trusted clients and verified car clients.
 A watch can also use a phone service that observes Android sessions without
 connecting directly to Cove, so an empty log alone is inconclusive.
 

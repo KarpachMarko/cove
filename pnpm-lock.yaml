@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  expo-audio@58.0.12: f6be874001ac3e8bb03972503b3b9f4b228b8d3cbd29b225957a79cbdf1bc5d3
+  expo-audio@58.0.12: ef14d6087f3b70c04377a861532c33930d1b1188f75f4c6474d374ad41c09aef
 
 importers:
 
@@ -231,7 +231,7 @@ importers:
         version: 58.0.21(00699bddf06218eaf25548e068c0d39e)
       expo-audio:
         specifier: ~58.0.12
-        version: 58.0.12(patch_hash=f6be874001ac3e8bb03972503b3b9f4b228b8d3cbd29b225957a79cbdf1bc5d3)(50860e333077a5c4b43bf91a149324b9)
+        version: 58.0.12(patch_hash=ef14d6087f3b70c04377a861532c33930d1b1188f75f4c6474d374ad41c09aef)(50860e333077a5c4b43bf91a149324b9)
       expo-background-task:
         specifier: ~58.0.16
         version: 58.0.16(3d19520d5a79289541a5d64938cbb059)
@@ -6053,7 +6053,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-audio@58.0.12(patch_hash=f6be874001ac3e8bb03972503b3b9f4b228b8d3cbd29b225957a79cbdf1bc5d3)(50860e333077a5c4b43bf91a149324b9):
+  expo-audio@58.0.12(patch_hash=ef14d6087f3b70c04377a861532c33930d1b1188f75f4c6474d374ad41c09aef)(50860e333077a5c4b43bf91a149324b9):
     dependencies:
       expo: 58.1.5(@babel/core@7.29.13(supports-color@8.1.1))(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.3(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
       expo-asset: 58.0.21(00699bddf06218eaf25548e068c0d39e)

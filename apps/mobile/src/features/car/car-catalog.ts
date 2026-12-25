@@ -35,6 +35,11 @@ type FolderId = z.infer<typeof folderId>;
 type TrackFolder = z.infer<typeof trackFolder>;
 type SelectionId = z.infer<typeof selectionId>;
 
+// Now Playing and the Queue folder must identify the same occurrence of a song.
+export function queueMediaId(key: string) {
+  return JSON.stringify(['entry', key]);
+}
+
 function parse(id: string): unknown {
   try {
     return JSON.parse(id);
@@ -64,7 +69,7 @@ function track(
   artist = song.artist,
 ): CarMediaItem {
   return {
-    id: JSON.stringify(id),
+    id: id[0] === 'entry' ? queueMediaId(id[1]) : JSON.stringify(id),
     title: song.title,
     artist,
     album: song.album,
