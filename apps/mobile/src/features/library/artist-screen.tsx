@@ -1,5 +1,6 @@
 import { useBrowse } from '../downloads/offline-library';
-import { ProviderSearchButton } from '../search/provider-search-button';
+import { MoreHorizontal } from 'lucide-react-native';
+import { IconButton } from '../../components/ui/button';
 import { useSongActions } from '../playback/song-actions';
 import { SectionList, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -60,17 +61,23 @@ export function ArtistScreen({ id, title }: { id?: string; title: string }) {
         stickySectionHeadersEnabled={false}
         keyExtractor={(album) => album.id}
         ListHeaderComponent={
-          <>
-            <CatalogHeading
-              name={query.data.name}
-              subtitle="Artist · Your library"
-              artwork={library.artwork(
-                query.data.coverArt ?? query.data.album[0]?.coverArt,
-                800,
-              )}
-            />
-            {!offline && <ProviderSearchButton query={query.data.name} />}
-          </>
+          <CatalogHeading
+            name={query.data.name}
+            subtitle="Artist · Your library"
+            action={
+              !offline && (
+                <IconButton
+                  icon={MoreHorizontal}
+                  label={`Actions for ${query.data.name}`}
+                  onPress={() => openActions({ artist: query.data })}
+                />
+              )
+            }
+            artwork={library.artwork(
+              query.data.coverArt ?? query.data.album[0]?.coverArt,
+              800,
+            )}
+          />
         }
         renderSectionHeader={({ section }) => (
           <View className="px-5 pb-2 pt-6">

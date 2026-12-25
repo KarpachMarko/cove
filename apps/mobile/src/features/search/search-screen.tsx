@@ -443,6 +443,11 @@ export function CatalogSearch({
             case 'artist':
               return (
                 <EntityRow
+                  onLongPress={
+                    offline
+                      ? undefined
+                      : () => openActions({ artist: item.data })
+                  }
                   title={item.data.name}
                   subtitle="Artist"
                   onPress={() =>

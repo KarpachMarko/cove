@@ -177,24 +177,8 @@ export const PlayerScreen = memo(function PlayerScreen({
       </View>
     );
   const provider = current.providerPlayback?.track;
-  const { albumId, artistId, album, artist } = current;
-  const albumLink = links.album(
-    album,
-    albumId,
-    provider?.albumTarget
-      ? {
-          target: provider.albumTarget,
-          provider: provider.provider,
-          title: album,
-          artist,
-          artwork: provider.artwork,
-          artistTarget: provider.artistTarget,
-        }
-      : undefined,
-  );
-  const artistLink = provider
-    ? links.artist(artist, artistId, provider.artistTarget)
-    : links.libraryArtist(artist, artistId);
+  const { album, artist } = current;
+  const { album: albumLink, artist: artistLink } = links.song(current);
   const openAlbum =
     !preview && albumLink
       ? () => {

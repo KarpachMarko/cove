@@ -9,7 +9,12 @@ import {
   useState,
 } from 'react';
 import type { PropsWithChildren } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
+import { StackActions, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParams } from '../../app/navigation-types';
+import { MediaLabel, useMediaLinks } from '../library/media-links';
+import { mediaHeading } from '../library/media-navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   AudioLines,
@@ -19,15 +24,16 @@ import {
   ListPlus,
   ListStart,
   Play,
+  Search,
   Shuffle,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import type {
   Album,
+  Artist,
   ProviderAlbum,
   ProviderTrack,
   QueueSong,
-  Song,
 } from '@cove/core';
 
 import { ActionDrawer } from '../../components/ui/action-drawer';
@@ -54,6 +60,7 @@ type ActionTarget =
       excludePlaylistId?: string;
       onRemoveFromPlaylist?: () => void;
     }
+  | { artist: Artist }
   | { album: Album }
   | { providerAlbum: ProviderAlbum };
 type ActionPanel = 'actions' | 'playlist' | 'delete';
@@ -141,7 +148,7 @@ function ProviderAlbumActions({
 const MediaActions = memo(function MediaActions({
   target,
   close,
-  onReplaceSong,
+  onNavigate,
   panel,
   setPanel,
 }: {
@@ -149,11 +156,15 @@ const MediaActions = memo(function MediaActions({
   setPanel: (panel: ActionPanel) => void;
   target: ActionTarget;
   close: (afterClose?: () => void) => void;
-  onReplaceSong: (song: Song) => void;
+  onNavigate: () => void;
 }) {
   const { library, providers, browse, prefix, options, offline } = useBrowse();
   const { enqueue, artwork } = usePlaybackActions();
   const downloads = useDownloads();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParams>>();
+  const links = useMediaLinks();
+  const artist = 'artist' in target ? target.artist : undefined;
   const song = 'song' in target ? target.song : undefined;
   const album = 'album' in target ? target.album : undefined;
   const providerAlbum =
@@ -167,14 +178,152 @@ const MediaActions = memo(function MediaActions({
   });
   const songs = song ? [song] : (details.data?.song ?? []);
   const provider = song?.providerPlayback?.track;
-  const artists = useTrackArtists(
-    'song' in target ? (target.providerTrack ?? provider) : undefined,
-  );
+  const track =
+    'song' in target ? (target.providerTrack ?? provider) : undefined;
+  const artists = useTrackArtists(track);
+  const {
+    title,
+    artist: artistName,
+    titleLink,
+    artistLink,
+    query,
+  } = mediaHeading(target, links, details.data?.artistId);
+  function navigate(action: () => void) {
+    return () =>
+      close(() => {
+        onNavigate();
+        action();
+      });
+  }
   const downloaded =
     song && downloads.saved.data?.some((copy) => copy.song.id === song.id);
   const transfer =
     song && downloads.transfers.find((item) => item.song.id === song.id);
   const transferring = transfer && transfer.state !== 'failed';
+  const content = artist ? (
+    offline ? (
+      <Notice title="Connect to search providers" />
+    ) : null
+  ) : offline &&
+    (providerAlbum ||
+      provider ||
+      (song && !downloaded) ||
+      panel !== 'actions') ? (
+    <Notice title="Connect to use this action" />
+  ) : providerAlbum ? (
+    <ProviderAlbumActions album={providerAlbum} close={close} />
+  ) : album && details.isPending ? (
+    <Loading />
+  ) : album && details.isError ? (
+    <Notice
+      title="Could not load album tracks"
+      retry={() => {
+        void details.refetch();
+      }}
+    />
+  ) : !songs.length ? (
+    <Notice title="This album has no tracks" />
+  ) : panel === 'delete' ? (
+    <DeleteLibraryMedia
+      songs={songs}
+      album={Boolean(album)}
+      onBack={() => setPanel('actions')}
+      onDone={() => close()}
+    />
+  ) : panel === 'playlist' ? (
+    <AddToPlaylist
+      songs={songs}
+      providerTrack={track}
+      excludePlaylistId={
+        'song' in target ? target.excludePlaylistId : undefined
+      }
+      onAdded={() => close()}
+    />
+  ) : (
+    <>
+      {!offline && 'song' in target && target.onRemoveFromPlaylist && (
+        <Action
+          icon={Trash2}
+          label="Remove from playlist"
+          onPress={() => {
+            target.onRemoveFromPlaylist?.();
+            close();
+          }}
+        />
+      )}
+      {!offline && !provider && (
+        <Action
+          icon={Download}
+          label={
+            album
+              ? 'Download album'
+              : transferring
+                ? 'Cancel download'
+                : downloaded
+                  ? 'Replace download'
+                  : 'Download'
+          }
+          onPress={() => {
+            if (song) {
+              if (transferring) downloads.cancel(song.id);
+              else downloads.download.mutate(song);
+            } else downloads.batch.mutate({ songs, keepExisting: true });
+            close();
+          }}
+        />
+      )}
+      {song && !provider && downloaded && (
+        <Action
+          icon={Trash2}
+          label="Remove download"
+          onPress={() => {
+            downloads.remove.mutate(song.id);
+            close();
+          }}
+        />
+      )}
+      {provider?.readable !== false &&
+        queueActions.map(({ position, ...action }) => (
+          <Action
+            key={position}
+            {...action}
+            label={song && position === 'last' ? 'Play last' : action.label}
+            onPress={() => {
+              enqueue(songs, position);
+              close();
+            }}
+          />
+        ))}
+      {provider && (
+        <ProviderSongRequest key={provider.target} track={provider} />
+      )}
+      {offline ? (
+        <Text variant="caption">Connect to download or edit your library.</Text>
+      ) : (
+        <Action
+          icon={ListPlus}
+          label="Add to playlist"
+          onPress={() => setPanel('playlist')}
+        />
+      )}
+      {song && !offline && !provider && providers && (
+        <Action
+          icon={AudioLines}
+          label="Replace song"
+          onPress={navigate(() => navigation.navigate('ReplaceSong', { song }))}
+        />
+      )}
+      {!offline && !provider && providers && (
+        <Action
+          icon={Trash2}
+          label={
+            album ? 'Delete album from library' : 'Delete song from library'
+          }
+          onPress={() => setPanel('delete')}
+        />
+      )}
+    </>
+  );
   return (
     <>
       <View className="flex-row items-center gap-3 border-b border-line pb-4">
@@ -184,141 +333,50 @@ const MediaActions = memo(function MediaActions({
               ? artwork(song, 160)
               : providerAlbum
                 ? providerAlbum.artwork
-                : library.artwork(album?.coverArt, 160)
+                : library.artwork(album?.coverArt ?? artist?.coverArt, 160)
           }
         />
         <View className="flex-1">
-          <Text variant="label" accessibilityRole="header" numberOfLines={1}>
-            {song?.title ?? album?.name ?? providerAlbum?.title}
-          </Text>
-          <Text variant="caption" numberOfLines={2}>
-            {artists ?? song?.artist ?? album?.artist ?? providerAlbum?.artist}
-          </Text>
+          <MediaLabel
+            variant="label"
+            numberOfLines={1}
+            className="py-1"
+            onPress={titleLink && navigate(titleLink)}
+          >
+            {title}
+          </MediaLabel>
+          {artistName && (
+            <MediaLabel
+              variant="caption"
+              numberOfLines={2}
+              className={artistLink ? 'py-1 text-primary' : 'py-1'}
+              onPress={artistLink && navigate(artistLink)}
+            >
+              {artists ?? artistName}
+            </MediaLabel>
+          )}
         </View>
       </View>
-      {offline &&
-      (providerAlbum ||
-        provider ||
-        (song && !downloaded) ||
-        panel !== 'actions') ? (
-        <Notice title="Connect to use this action" />
-      ) : providerAlbum ? (
-        <ProviderAlbumActions album={providerAlbum} close={close} />
-      ) : album && details.isPending ? (
-        <Loading />
-      ) : album && details.isError ? (
-        <Notice
-          title="Could not load album tracks"
-          retry={() => {
-            void details.refetch();
-          }}
-        />
-      ) : !songs.length ? (
-        <Notice title="This album has no tracks" />
-      ) : panel === 'delete' ? (
-        <DeleteLibraryMedia
-          songs={songs}
-          album={Boolean(album)}
-          onBack={() => setPanel('actions')}
-          onDone={() => close()}
-        />
-      ) : panel === 'playlist' ? (
-        <AddToPlaylist
-          songs={songs}
-          providerTrack={
-            provider ?? ('song' in target ? target.providerTrack : undefined)
-          }
-          excludePlaylistId={
-            'song' in target ? target.excludePlaylistId : undefined
-          }
-          onAdded={() => close()}
-        />
+      {panel === 'actions' ? (
+        <ScrollView
+          className="shrink grow-0"
+          keyboardShouldPersistTaps="handled"
+        >
+          {!offline && !!query && (
+            <Action
+              icon={Search}
+              label="Search providers"
+              onPress={navigate(() =>
+                navigation.dispatch(
+                  StackActions.push('ProviderSearch', { query }),
+                ),
+              )}
+            />
+          )}
+          {content}
+        </ScrollView>
       ) : (
-        <View>
-          {!offline && 'song' in target && target.onRemoveFromPlaylist && (
-            <Action
-              icon={Trash2}
-              label="Remove from playlist"
-              onPress={() => {
-                target.onRemoveFromPlaylist?.();
-                close();
-              }}
-            />
-          )}
-          {!offline && !provider && (
-            <Action
-              icon={Download}
-              label={
-                album
-                  ? 'Download album'
-                  : transferring
-                    ? 'Cancel download'
-                    : downloaded
-                      ? 'Replace download'
-                      : 'Download'
-              }
-              onPress={() => {
-                if (song) {
-                  if (transferring) downloads.cancel(song.id);
-                  else downloads.download.mutate(song);
-                } else downloads.batch.mutate({ songs, keepExisting: true });
-                close();
-              }}
-            />
-          )}
-          {song && !provider && downloaded && (
-            <Action
-              icon={Trash2}
-              label="Remove download"
-              onPress={() => {
-                downloads.remove.mutate(song.id);
-                close();
-              }}
-            />
-          )}
-          {provider?.readable !== false &&
-            queueActions.map(({ position, ...action }) => (
-              <Action
-                key={position}
-                {...action}
-                label={song && position === 'last' ? 'Play last' : action.label}
-                onPress={() => {
-                  enqueue(songs, position);
-                  close();
-                }}
-              />
-            ))}
-          {provider && (
-            <ProviderSongRequest key={provider.target} track={provider} />
-          )}
-          {offline ? (
-            <Text variant="caption">
-              Connect to download or edit your library.
-            </Text>
-          ) : (
-            <Action
-              icon={ListPlus}
-              label="Add to playlist"
-              onPress={() => setPanel('playlist')}
-            />
-          )}
-          {song && !offline && !provider && providers && (
-            <Action
-              icon={AudioLines}
-              label="Replace song"
-              onPress={() => close(() => onReplaceSong(song))}
-            />
-          )}
-          {!offline && !provider && providers && (
-            <Action
-              icon={Trash2}
-              label={
-                album ? 'Delete album from library' : 'Delete song from library'
-              }
-              onPress={() => setPanel('delete')}
-            />
-          )}
-        </View>
+        content
       )}
     </>
   );
@@ -326,10 +384,10 @@ const MediaActions = memo(function MediaActions({
 
 export function SongActionsProvider({
   children,
-  onReplaceSong,
+  onNavigate,
   currentSong,
 }: PropsWithChildren<{
-  onReplaceSong: (song: Song) => void;
+  onNavigate: () => void;
   currentSong?: QueueSong;
 }>) {
   const [target, setTarget] = useState<ActionTarget>();
@@ -349,6 +407,7 @@ export function SongActionsProvider({
         prepared &&
         'song' in next &&
         next.song === prepared.song &&
+        !next.providerTrack &&
         !next.excludePlaylistId &&
         !next.onRemoveFromPlaylist
       ) {
@@ -376,7 +435,13 @@ export function SongActionsProvider({
         <ActionDrawer
           visible={Boolean(target)}
           onClose={close}
-          label={'song' in content ? 'song actions' : 'album actions'}
+          label={
+            'song' in content
+              ? 'song actions'
+              : 'artist' in content
+                ? 'artist actions'
+                : 'album actions'
+          }
         >
           {(dismiss) => (
             <MediaActions
@@ -384,7 +449,7 @@ export function SongActionsProvider({
               panel={panel}
               setPanel={setPanel}
               close={dismiss}
-              onReplaceSong={onReplaceSong}
+              onNavigate={onNavigate}
             />
           )}
         </ActionDrawer>

@@ -7,7 +7,7 @@ import {
   useState,
 } from 'react';
 import type { PropsWithChildren } from 'react';
-import type { QueueSong, Song } from '@cove/core';
+import type { QueueSong } from '@cove/core';
 import { SongActionsProvider } from './song-actions';
 import { BackHandler, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -71,10 +71,7 @@ const spring = {
   reduceMotion: ReduceMotion.System,
 };
 
-export function PlayerOverlay({
-  children,
-  onReplaceSong,
-}: PropsWithChildren<{ onReplaceSong: (song: Song) => void }>) {
+export function PlayerOverlay({ children }: PropsWithChildren) {
   const { current } = usePlaybackQueue();
   const [preview, setPreview] = useState<PlayerPreview>();
   const previewContext = useMemo(() => ({ preview, setPreview }), [preview]);
@@ -194,18 +191,10 @@ export function PlayerOverlay({
     [collapse, dismissOrigin, height, position],
   );
   const dismiss = useMemo(() => createDismiss(), [createDismiss]);
-  const replaceSong = useCallback(
-    (song: Song) => {
-      close();
-      onReplaceSong(song);
-    },
-    [close, onReplaceSong],
-  );
-
   return (
     <PlayerPresentation.Provider value={presentation}>
       <PlayerPreviewContext.Provider value={previewContext}>
-        <SongActionsProvider currentSong={current} onReplaceSong={replaceSong}>
+        <SongActionsProvider currentSong={current} onNavigate={close}>
           <Animated.View
             ref={frame}
             className="flex-1 overflow-hidden"

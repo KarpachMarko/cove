@@ -25,11 +25,15 @@ Cove uses the Navidrome web API to preserve hidden playlist entries when files a
 
 ## Offline listening
 
-Use a library song’s three-dot menu → **Download** or open a playlist and tap **Download playlist**. Offline, Library and Search show saved tracks, albums, artists, and playlists you’ve opened or synced. Partially downloaded albums and playlists play only their saved tracks. **Library → Downloaded** shows transfers and storage use. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Cove retries interrupted manual downloads from the beginning when your device grants background time and credentials are available. You can also retry from Downloaded.
+Use a library song’s three-dot menu → **Download** or open a playlist and tap the download icon in the top bar. Offline, Library and Search show saved tracks, albums, artists, and playlists you’ve opened or synced. Partially downloaded albums and playlists play only their saved tracks. **Library → Downloaded** shows transfers and storage use. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Cove retries interrupted manual downloads from the beginning when your device grants background time and credentials are available. You can also retry from Downloaded.
 
 **Settings → Sign out** stops playback and active transfers and clears saved credentials. Your downloads, artwork, offline playlists and automatic download settings stay on the device. Sign in with the same Navidrome server address and username to use them again. To remove them, choose **Settings → Delete offline data** and confirm while signed in to that account. This leaves your server library and other accounts alone.
 
 Downloads require a rebuilt native app with Expo SQLite. Removed/replaced files are reclaimed on the next launch so tracks already loaded in a queue can finish playing. Provider tracks must first be added to Navidrome. Offline artwork and native background transfers are still pending.
+
+On a playlist, the download icon disappears once all songs are saved. Drag a song to reorder it, then use the checkmark in the top right to save or the gray X to discard the changes.
+
+In a song’s action drawer, tap the title to open its album or the artist name to open the artist. Use **Search providers** in the three-dot menu on songs, albums, and artists to search with their details filled in.
 
 Tap anywhere on a provider song’s artwork or text to play it. Press and hold a provider album in search, on the artist page, or on its header to play, shuffle, or queue the album.
 

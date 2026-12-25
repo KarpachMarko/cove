@@ -1,5 +1,4 @@
 import { useBrowse } from '../downloads/offline-library';
-import { ProviderSearchButton } from '../search/provider-search-button';
 import { useSongActions } from '../playback/song-actions';
 import { useCallback } from 'react';
 import type { Song } from '@cove/core';
@@ -20,7 +19,7 @@ import { Loading, Notice, Screen } from '../../components/ui/screen';
 export function AlbumScreen({ id }: { id: string }) {
   const links = useMediaLinks();
   const openActions = useSongActions();
-  const { library, browse, prefix, options, offline } = useBrowse();
+  const { library, browse, prefix, options } = useBrowse();
   const playback = usePlaybackActions();
   const busy = usePlaybackBusy();
   const query = useQuery({
@@ -97,9 +96,6 @@ export function AlbumScreen({ id }: { id: string }) {
               </View>
               <Text variant="caption">{album.song.length} songs</Text>
             </View>
-            {!offline && (
-              <ProviderSearchButton query={`${album.artist} ${album.name}`} />
-            )}
             <View className="flex-row gap-3 px-5 pb-5">
               <Button
                 className="flex-1"

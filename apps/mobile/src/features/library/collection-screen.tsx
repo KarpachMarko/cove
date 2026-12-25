@@ -315,6 +315,11 @@ function Collection({ kind, title }: RootStackParams['Collection']) {
             case 'artist':
               return (
                 <EntityRow
+                  onLongPress={
+                    offline
+                      ? undefined
+                      : () => openActions({ artist: item.data })
+                  }
                   title={item.data.name}
                   subtitle={`${item.data.albumCount} albums`}
                   artwork={library.artwork(item.data.coverArt, 160)}

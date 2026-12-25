@@ -1,11 +1,7 @@
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { PropsWithChildren } from 'react';
-import {
-  NavigationContainer,
-  DefaultTheme,
-  createNavigationContainerRef,
-} from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   BottomTabBar,
@@ -33,7 +29,6 @@ import { MiniPlayer } from '../features/playback/mini-player';
 import { colors } from '../theme/tokens';
 import { Pressable } from '../components/ui/pressable';
 import { IconButton } from '../components/ui/button';
-const navigationRef = createNavigationContainerRef<RootStackParams>();
 const Stack = createNativeStackNavigator<RootStackParams>();
 const Tabs = createBottomTabNavigator<TabParams>();
 function Footer({ children }: PropsWithChildren) {
@@ -115,7 +110,6 @@ function HomeTabs() {
 export function Navigation() {
   return (
     <NavigationContainer
-      ref={navigationRef}
       theme={{
         ...DefaultTheme,
         colors: {
@@ -128,22 +122,19 @@ export function Navigation() {
         },
       }}
     >
-      <PlayerOverlay
-        onReplaceSong={(song) =>
-          navigationRef.navigate('ReplaceSong', { song })
-        }
-      >
+      <PlayerOverlay>
         <Stack.Navigator
           screenOptions={{
             contentStyle: { backgroundColor: colors.background },
-            header: ({ navigation, back }) =>
+            header: ({ navigation, back, options }) =>
               back ? (
-                <View className="flex-row bg-background px-2">
+                <View className="flex-row items-center justify-between bg-background px-2">
                   <IconButton
                     icon={ChevronLeft}
                     label="Go back"
                     onPress={() => navigation.goBack()}
                   />
+                  {options.headerRight?.({ canGoBack: true })}
                 </View>
               ) : null,
           }}

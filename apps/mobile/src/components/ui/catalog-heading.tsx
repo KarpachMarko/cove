@@ -7,25 +7,30 @@ export function CatalogHeading({
   name,
   subtitle,
   artwork,
+  action,
 }: {
   name: string;
   subtitle: ReactNode;
   artwork?: string;
+  action?: ReactNode;
 }) {
   return (
     <View className="bg-secondary">
       <View className="mx-auto w-full max-w-sm px-5 pt-4">
         <Artwork uri={artwork} size="large" />
       </View>
-      <View className="gap-1 px-5 pb-6 pt-4">
-        <Text accessibilityRole="header" variant="title">
-          {name}
-        </Text>
-        {typeof subtitle === 'string' ? (
-          <Text variant="caption">{subtitle}</Text>
-        ) : (
-          subtitle
-        )}
+      <View className="flex-row items-center gap-2 px-5 pb-6 pt-4">
+        <View className="flex-1 gap-1">
+          <Text accessibilityRole="header" variant="title">
+            {name}
+          </Text>
+          {typeof subtitle === 'string' ? (
+            <Text variant="caption">{subtitle}</Text>
+          ) : (
+            subtitle
+          )}
+        </View>
+        {action}
       </View>
     </View>
   );
