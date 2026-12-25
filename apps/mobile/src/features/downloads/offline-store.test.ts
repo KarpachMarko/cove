@@ -272,7 +272,7 @@ describe('offline media lifecycle', () => {
     expect(state.fetch).toHaveBeenCalledOnce();
     expect(media.localCopy('account', song.id)?.copy.quality).toBe('original');
   });
-  it('persists automatic download settings per account and clears them on disconnect', async () => {
+  it('persists automatic download settings per account and clears them only on explicit deletion', async () => {
     const media = await store();
     expect(await media.preferences('account')).toEqual({
       network: 'wifi',
@@ -292,6 +292,9 @@ describe('offline media lifecycle', () => {
     const restored = await store();
     expect(await restored.preferences('account')).toEqual(settings);
     expect((await restored.preferences('other')).all).toBe(false);
+    await restored.close('account');
+    restored.open('account');
+    expect(await restored.preferences('account')).toEqual(settings);
     await restored.clear('account');
     expect((await restored.preferences('account')).sources).toEqual([]);
   });
@@ -464,6 +467,43 @@ describe('offline media lifecycle', () => {
     expect(state.db!.prepare('SELECT * FROM attempts').all()).toEqual([]);
   });
 
+  it('stops work on sign-out and reopens the same files without downloading again', async () => {
+    respond();
+    const media = await store();
+    await media.download('account', song, 'original', 'https://server');
+    const original = media.localUri('account', song.id)!;
+    state.fetch.mockImplementationOnce(
+      (_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise<Response>((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true,
+          });
+        }),
+    );
+    const running = media.download(
+      'account',
+      { ...song, id: 'partial' },
+      'high',
+      'https://server',
+    );
+    await vi.waitFor(() => expect(state.fetch).toHaveBeenCalledTimes(2));
+    await media.close('account');
+    await running;
+    expect(media.transfers('account')).toEqual([]);
+    await media.download('account', song, 'high', 'https://server');
+    expect(state.fetch).toHaveBeenCalledTimes(2);
+    expect(existsSync(original)).toBe(true);
+    expect(media.localUri('other', song.id)).toBeUndefined();
+    media.open('account');
+    expect(media.localUri('account', song.id)).toBe(original);
+    await media.download(
+      'account',
+      { ...song, id: 'next' },
+      'high',
+      'https://server',
+    );
+    expect(await media.list('account')).toHaveLength(2);
+  });
   it('cancels a queued download and clears account files without touching another account', async () => {
     respond();
     const media = await store();

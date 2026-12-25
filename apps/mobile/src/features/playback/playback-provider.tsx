@@ -39,6 +39,7 @@ import {
 import { usePlaybackReporting } from './use-playback-reporting';
 import { audioQuality } from './audio-quality';
 import { useCarMedia } from '../car/use-car-media';
+import { queueMediaId } from '../car/car-catalog';
 import { useStreamQuality } from '../connection/stream-quality-settings';
 
 type ExtendQueue = (
@@ -93,9 +94,6 @@ const PlaybackStatusContext = createContext<AudioStatus | null>(null);
 const PlaybackSummaryContext = createContext<PlaybackSummary | null>(null);
 const PlaybackBusyContext = createContext(false);
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
-function queueMediaId(key: string) {
-  return `cove-queue:${key}`;
-}
 export function providerSong(track: ProviderTrack): QueueSong {
   return {
     id: track.target,

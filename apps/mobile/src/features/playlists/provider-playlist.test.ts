@@ -162,18 +162,14 @@ describe('acquiring a playlist song', () => {
           readonly: false,
           entry,
         }),
-        savePlaylistOrder: vi.fn(
-          async (_id: string, ids: readonly string[]) => {
-            expect(ids).toEqual(['indexed', 'old']);
-            entry.unshift(song);
+        addPlaylistSong: vi.fn(
+          async (_id: string, id: string, placement: string) => {
+            expect(id).toBe('indexed');
+            if (placement === 'top') entry.unshift(song);
+            else entry.push(song);
             throw new Error('lost response');
           },
         ),
-        addPlaylistSong: vi.fn(async (_id: string, id: string) => {
-          expect(id).toBe('indexed');
-          entry.push(song);
-          throw new Error('lost response');
-        }),
       };
       const submit = () => ensurePlaylistSong(library, 'p', song.id, position);
       await expect(submit()).rejects.toThrow('lost response');

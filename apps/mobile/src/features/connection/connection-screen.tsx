@@ -4,11 +4,7 @@ import { useForm } from '@tanstack/react-form';
 import { useMutation } from '@tanstack/react-query';
 import { z } from 'zod';
 import * as Crypto from 'expo-crypto';
-import {
-  createNavidromeAuth,
-  NavidromeClient,
-  serverUrlSchema,
-} from '@cove/core';
+import { loginNavidrome, serverUrlSchema } from '@cove/core';
 import { useSession } from '../../app/session';
 import { Button } from '../../components/ui/button';
 import { Text } from '../../components/ui/text';
@@ -29,18 +25,14 @@ const connectionSchema = z
 export function ConnectionScreen() {
   const { connect } = useSession();
   const mutation = useMutation({
+    gcTime: 0,
     mutationFn: async (values: z.input<typeof connectionSchema>) => {
       const parsed = connectionSchema.parse(values);
-      const salt = Array.from(Crypto.getRandomBytes(16), (byte) =>
-        byte.toString(16).padStart(2, '0'),
-      ).join('');
-      const navidrome = createNavidromeAuth(
+      const navidrome = await loginNavidrome(
         parsed.url,
         parsed.username,
         parsed.password,
-        salt,
       );
-      await new NavidromeClient(navidrome).ping();
       await connect({
         navidrome,
         ...(parsed.zenUrl

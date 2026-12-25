@@ -117,6 +117,7 @@ export function ActionDrawer({
         />
       </Animated.View>
       <Animated.View
+        className="max-h-[95%]"
         style={sheetStyle}
         onLayout={
           inline
@@ -127,7 +128,7 @@ export function ActionDrawer({
         <SafeAreaView
           accessibilityViewIsModal
           edges={['bottom', 'left', 'right']}
-          className="gap-3 rounded-t-3xl border-t border-line bg-background px-5 pb-3 pt-4"
+          className="shrink gap-3 rounded-t-3xl border-t border-line bg-background px-5 pb-3 pt-4"
         >
           <View className="h-1 w-9 self-center rounded-full bg-line" />
           {children(close)}

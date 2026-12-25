@@ -17,15 +17,23 @@ The first two commands generate the native project locally. Run on a connected d
 
 For the installed Linux toolchain, USB pairing, and physical-device commands, see [Android device development](docs/android-development.md).
 
-In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Credentials are saved in device secure storage; the password is discarded after deriving the protocol token. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, `requests:create` for library requests, and `requests:read` for acquisition status. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+In the app, enter your HTTPS Navidrome address, username, and password. Reverse-proxy subpaths are supported. Cove obtains both the OpenSubsonic and web API credentials at sign-in, saves them in device secure storage, and discards the password. Optionally enter a ZenSync HTTPS address and API key with `search:read` for discovery, `stream:read` for provider playback, `requests:create` for library requests, and `requests:read` for acquisition status. Provider playback and Deezer artist results require the accompanying ZenSync changes. No secrets belong in source files or `EXPO_PUBLIC_*` variables.
+
+Cove uses the Navidrome web API to preserve hidden playlist entries when files are missing. If you signed in before this update or your web session has expired, sign in again before editing those playlists.
 
 **Replace song** uses ZenSync’s audio replacement job. Open a library song’s action drawer, play a candidate from your library or a provider, then tap **Replace**. The latest candidate you played is selected. This requires an updated ZenSync server connected to the same Navidrome library and a ZenSync administrator API key with `song-replacement:write`.
 
 ## Offline listening
 
-Use a library song’s three-dot menu → **Download** or open a playlist and tap **Download playlist**. Offline, Library and Search show saved tracks, albums, artists, and playlists you’ve opened or synced. Partially downloaded albums and playlists play only their saved tracks. **Library → Downloaded** shows transfers and storage use. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Cove retries interrupted manual downloads from the beginning when your device grants background time and credentials are available. You can also retry from Downloaded. Disconnecting removes that account’s downloads.
+Use a library song’s three-dot menu → **Download** or open a playlist and tap the download icon in the top bar. Offline, Library and Search show saved tracks, albums, artists, and playlists you’ve opened or synced. Partially downloaded albums and playlists play only their saved tracks. **Library → Downloaded** shows transfers and storage use. **Settings → Download quality** controls future copies; **Replace download** updates an existing copy. MP3 options require transcoding on the Navidrome server. Cove retries interrupted manual downloads from the beginning when your device grants background time and credentials are available. You can also retry from Downloaded.
+
+**Settings → Sign out** stops playback and active transfers and clears saved credentials. Your downloads, artwork, offline playlists and automatic download settings stay on the device. Sign in with the same Navidrome server address and username to use them again. To remove them, choose **Settings → Delete offline data** and confirm while signed in to that account. This leaves your server library and other accounts alone.
 
 Downloads require a rebuilt native app with Expo SQLite. Removed/replaced files are reclaimed on the next launch so tracks already loaded in a queue can finish playing. Provider tracks must first be added to Navidrome. Offline artwork and native background transfers are still pending.
+
+On a playlist, the download icon disappears once all songs are saved. Drag a song to reorder it, then use the checkmark in the top right to save or the gray X to discard the changes.
+
+In a song’s action drawer, tap the title to open its album or the artist name to open the artist. Use **Search providers** in the three-dot menu on songs, albums, and artists to search with their details filled in.
 
 Tap anywhere on a provider song’s artwork or text to play it. Press and hold a provider album in search, on the artist page, or on its header to play, shuffle, or queue the album.
 

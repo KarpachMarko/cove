@@ -1,4 +1,7 @@
-import * as Crypto from 'expo-crypto';
+import {
+  offlineAccountId,
+  rememberOfflineAccount,
+} from '../platform/offline-account';
 import { offlineStore } from '../platform/offline-store';
 import { createContext, useContext, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
@@ -31,7 +34,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
     queryFn: async () => {
       const saved = await credentials.load();
       if (!saved || saved.accountId) return saved;
-      const upgraded = { ...saved, accountId: Crypto.randomUUID() };
+      const upgraded = {
+        ...saved,
+        accountId: await offlineAccountId(saved.navidrome),
+      };
       await credentials.save(upgraded);
       return upgraded;
     },
@@ -45,9 +51,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
     mutationFn: async (value: Session) => {
       const next = {
         ...value,
-        accountId: value.accountId ?? Crypto.randomUUID(),
+        accountId: value.accountId ?? (await offlineAccountId(value.navidrome)),
       };
       await credentials.save(next);
+      offlineStore.open(next.accountId);
       setSessionOverride(next);
     },
   });
@@ -56,8 +63,18 @@ export function SessionProvider({ children }: PropsWithChildren) {
     mutationFn: async () => {
       const current =
         sessionOverride === undefined ? restored.data : sessionOverride;
-      if (current?.accountId) await offlineStore.clear(current.accountId);
-      await credentials.clear();
+      // Record the existing UUID before removing the session, including for
+      // installations that predate persistent offline accounts.
+      if (current?.accountId) {
+        await rememberOfflineAccount(current);
+        await offlineStore.close(current.accountId);
+      }
+      try {
+        await credentials.clear();
+      } catch (error) {
+        if (current?.accountId) offlineStore.open(current.accountId);
+        throw error;
+      }
       if (current)
         await playbackStorage
           .clear(playbackScope(current.navidrome))

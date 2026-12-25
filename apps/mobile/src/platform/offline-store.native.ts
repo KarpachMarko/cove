@@ -31,7 +31,10 @@ import type {
 
 const root = new Directory(Paths.document, 'cove-offline');
 const covers = new Map<string, string>();
-const fetchingCovers = new Map<string, Promise<void>>();
+const fetchingCovers = new Map<
+  string,
+  { controller: AbortController; work: Promise<void> }
+>();
 const copies = new Map<string, Download>();
 const listeners = new Map<
   string,
@@ -215,9 +218,9 @@ async function saveCover(
   const k = key(account, id);
   if (covers.has(k) || closed.has(account) || signal.aborted) return;
   const active = fetchingCovers.get(k);
-  if (active) return active;
+  if (active) return active.work;
+  const controller = new AbortController();
   const work = (async () => {
-    const controller = new AbortController();
     const cancel = () => controller.abort();
     signal.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(cancel, 15000);
@@ -300,7 +303,7 @@ async function saveCover(
       signal.removeEventListener('abort', cancel);
     }
   })().finally(() => fetchingCovers.delete(k));
-  fetchingCovers.set(k, work);
+  fetchingCovers.set(k, { controller, work });
   return work;
 }
 
@@ -671,16 +674,26 @@ export const offlineStore = {
     copies.delete(key(account, song));
     // Reclaim on next launch so already loaded native queue items remain readable.
   },
-  async clear(account: string) {
+  open(account: string) {
+    closed.delete(account);
+  },
+  async close(account: string) {
     closed.add(account);
     for (const [id, job] of jobs)
       if ((JSON.parse(id) as string[])[0] === account)
         job.controller.abort('cancelled');
-    await Promise.all(
-      [...pending]
-        .filter(([id]) => (JSON.parse(id) as string[])[0] === account)
-        .map(([, done]) => done),
-    );
+    const stopping: Promise<void>[] = [];
+    for (const [id, cover] of fetchingCovers) {
+      if ((JSON.parse(id) as string[])[0] !== account) continue;
+      cover.controller.abort();
+      stopping.push(cover.work);
+    }
+    for (const [id, done] of pending)
+      if ((JSON.parse(id) as string[])[0] === account) stopping.push(done);
+    await Promise.allSettled(stopping);
+  },
+  async clear(account: string) {
+    await this.close(account);
     const db = await database();
     for (const [id, copy] of copies)
       if ((JSON.parse(id) as string[])[0] === account) {
@@ -723,9 +736,9 @@ export const offlineStore = {
     return downloadPreferencesSchema.parse(row ? JSON.parse(row.value) : {});
   },
   async savePreferences(account: string, preferences: DownloadPreferences) {
-    await (
-      await database()
-    ).runAsync(
+    const db = await database();
+    if (closed.has(account)) return;
+    await db.runAsync(
       'INSERT OR REPLACE INTO settings VALUES (?, ?)',
       `downloads:${account}`,
       JSON.stringify(preferences),

@@ -2,7 +2,9 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParams } from '../../app/navigation-types';
 import { DownloadQualitySettings } from '../downloads/download-quality-settings';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
+import * as Crypto from 'expo-crypto';
+import { offlineStore } from '../../platform/offline-store';
 import { FormScrollView } from '../../components/ui/form-scroll-view';
 import { StreamQualitySettings } from './stream-quality-settings';
 import { PlaylistPositionSettings } from '../playlists/playlist-position-settings';
@@ -15,8 +17,38 @@ import { PageHeading, Screen } from '../../components/ui/screen';
 export function SettingsScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParams>>();
-  const { session, disconnect } = useSession();
+  const { session, connect, disconnect } = useSession();
   const reset = useMutation({ mutationFn: disconnect, networkMode: 'always' });
+  const remove = useMutation({
+    networkMode: 'always',
+    mutationFn: async () => {
+      if (!session?.accountId) return;
+      try {
+        await offlineStore.clear(session.accountId);
+        // A fresh local ID remounts the download cache and prevents late
+        // writes from old batches from repopulating the cleared library.
+        await connect({ ...session, accountId: Crypto.randomUUID() });
+      } catch (error) {
+        offlineStore.open(session.accountId);
+        throw error;
+      }
+    },
+  });
+  function confirmRemoval() {
+    if (!session) return;
+    Alert.alert(
+      'Delete offline data?',
+      `Remove downloaded songs, artwork, offline playlists and automatic download settings for ${session.navidrome.username} on ${session.navidrome.url} from this device? Playback will stop. You’ll stay signed in. Your server library won’t change.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete offline data',
+          style: 'destructive',
+          onPress: () => remove.mutate(),
+        },
+      ],
+    );
+  }
   return (
     <Screen>
       <FormScrollView>
@@ -47,17 +79,31 @@ export function SettingsScreen() {
               Connected as {session?.navidrome.username}
             </Text>
             <Text variant="caption">
-              Disconnect to change servers or accounts. This stops playback and
-              removes downloads, cached library data and saved credentials on
-              this device.
+              Signing out stops playback and removes saved credentials. Sign
+              back in to the same server and account to use your downloads
+              again.
             </Text>
             <Button
               variant="secondary"
+              disabled={remove.isPending}
               loading={reset.isPending}
               onPress={() => reset.mutate()}
             >
-              Disconnect account
+              Sign out
             </Button>
+            <Button
+              variant="ghost"
+              loading={remove.isPending}
+              disabled={reset.isPending}
+              onPress={confirmRemoval}
+            >
+              Delete offline data
+            </Button>
+            {remove.error && (
+              <Text accessibilityRole="alert" className="text-primary">
+                Could not delete all offline data. Please try again.
+              </Text>
+            )}
             {reset.error && (
               <Text accessibilityRole="alert" className="text-primary">
                 {reset.error.message}

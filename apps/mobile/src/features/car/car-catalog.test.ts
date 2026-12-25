@@ -3,7 +3,7 @@ import type { QueueEntry } from '@cove/core';
 import { QueryClient } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import { creditOptions, mediaArtist } from '../search/track-credits';
-import { createCarCatalog } from './car-catalog';
+import { createCarCatalog, queueMediaId } from './car-catalog';
 
 const song = {
   id: 'song',
@@ -29,6 +29,17 @@ function setup() {
     catalog: createCarCatalog(cache, library, 'connection'),
   };
 }
+
+it('selects Now Playing ids without browsing first, including repeated songs', async () => {
+  const { catalog } = setup();
+  const queue = ['one', 'two"\\'].map((key) => ({ key, song }));
+  const ids = queue.map(({ key }) => queueMediaId(key));
+  expect(ids.map((id) => catalog.selection(id))).toEqual(
+    queue.map(({ key }) => ({ queueKey: key })),
+  );
+  const items = await catalog.children('queue', queue);
+  expect(items.map(({ id }) => id)).toEqual(ids);
+});
 
 it('exposes queue entries outside the first page with distinct ids for repeated songs', async () => {
   const { catalog } = setup();

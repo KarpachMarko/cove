@@ -31,7 +31,9 @@ export function EntityRow({
         ...(onSubtitlePress
           ? [{ name: 'artist', label: `Open ${subtitle}` }]
           : []),
-        ...(onLongPress ? [{ name: 'longpress', label: 'Album actions' }] : []),
+        ...(onLongPress
+          ? [{ name: 'longpress', label: `Actions for ${title}` }]
+          : []),
       ]}
       onAccessibilityAction={({ nativeEvent }) => {
         if (nativeEvent.actionName === 'artist') onSubtitlePress?.();

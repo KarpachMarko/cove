@@ -56,6 +56,8 @@ export const offlineStore: {
     options?: DownloadOptions,
   ): Promise<void>;
   remove(account: string, song: string): Promise<void>;
+  open(account: string): void;
+  close(account: string): Promise<void>;
   clear(account: string): Promise<void>;
   cancel(account: string, song: string): void;
   preferences(account: string): Promise<DownloadPreferences>;
@@ -82,6 +84,8 @@ export const offlineStore: {
   removeReplacement: unsupported,
   download: unsupported,
   remove: unsupported,
+  open: () => {},
+  close: async () => {},
   clear: unsupported,
   cancel: () => {},
   preferences: unsupported,
